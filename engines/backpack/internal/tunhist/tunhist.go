@@ -37,10 +37,11 @@ const (
 // Sample is one five-minute reading: cumulative bytes and whether the tunnel
 // was up at that moment.
 type Sample struct {
-	T   int64  `json:"t"` // unix seconds
-	In  uint64 `json:"in"`
-	Out uint64 `json:"out"`
-	Up  bool   `json:"up"`
+	T       int64    `json:"t"` // unix seconds
+	In      uint64   `json:"in"`
+	Out     uint64   `json:"out"`
+	Up      bool     `json:"up"`
+	KCPLoss *float64 `json:"kcpLoss,omitempty"`
 }
 
 // Hour is one hourly bucket. Bytes stay cumulative (the value at the end of
@@ -168,11 +169,21 @@ func samplePass() {
 	for _, t := range manage.List() {
 		current[t.Name] = true
 		var in, out uint64
+		var loss *float64
 		if snap, err := metrics.Read(app.ConfigDir, t.Name); err == nil {
 			in, out = snap.BytesIn, snap.BytesOut
+			if snap.KCP != nil && snap.KCP.PacketsOut > 0 && !snap.Taken.IsZero() && time.Since(snap.Taken) <= SampleEvery {
+				value := snap.KCP.LossPercent()
+				loss = &value
+			}
 		}
 		h := manage.TunnelHealth(t)
-		f.Record(t.Name, in, out, h.Active && h.Connected, now)
+		up := h.Active && h.Connected
+		f.Record(t.Name, in, out, up, now)
+		if up {
+			recent := f.Tunnels[t.Name].Recent
+			recent[len(recent)-1].KCPLoss = loss
+		}
 	}
 	f.prune(current)
 	f.Updated = now

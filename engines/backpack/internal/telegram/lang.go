@@ -42,8 +42,8 @@ var fa = map[string]string{
 	"Open": "مشاهده",
 
 	// Release announcement
-	"⬆️ sober-tunnel %s has been released (you are on %s).":                                            "⬆️ نسخه %s بک‌پک منتشر شد (نسخه فعلی شما %s است).",
-	"Update from the CLI: sudo sober-tunnel → Update.":                                                 "برای به‌روزرسانی در ترمینال: sudo sober-tunnel ← Update.",
+	"⬆️ sober-tunnel %s has been released (you are on %s).":                                        "⬆️ نسخه %s بک‌پک منتشر شد (نسخه فعلی شما %s است).",
+	"Update from the CLI: sudo sober-tunnel → Update.":                                             "برای به‌روزرسانی در ترمینال: sudo sober-tunnel ← Update.",
 	"It saves a restore point first and rolls back by itself if the tunnel does not come back up.": "ابتدا یک نقطه بازیابی می‌سازد و اگر تونل بالا نیامد، خودش برمی‌گردد.",
 
 	// Status report
@@ -184,6 +184,14 @@ var fa = map[string]string{
 	"♻️ Rollback started":                 "♻️ بازگردانی شروع شد",
 	"Rollback finished.":                  "بازگردانی تمام شد.",
 	"Rollback failed.":                    "بازگردانی ناموفق بود.",
+
+	// Camouflage
+	"Camouflage status is unavailable.":   "وضعیت Camouflage در دسترس نیست.",
+	"No Camouflage instances configured.": "هیچ نمونه‌ای از Camouflage تنظیم نشده است.",
+	"Service active":                      "سرویس فعال",
+	"Service inactive":                    "سرویس غیرفعال",
+	"Showing %d of %d instances":          "نمایش %d از %d نمونه",
+	"Sent / received":                     "ارسال / دریافت",
 
 	// History
 	"Alert history":                  "تاریخچه هشدارها",

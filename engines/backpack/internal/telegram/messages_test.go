@@ -266,5 +266,5 @@ func TestStaleProxyMappingIsNamed(t *testing.T) {
 // no user can reach.
 var navScreens = []string{
 	"home", "overview", "tunnels", "system", "alerts",
-	"health", "history", "audit", "tools", "update", "webui", "support",
+	"health", "history", "audit", "tools", "update", "webui", "support", "camouflage",
 }

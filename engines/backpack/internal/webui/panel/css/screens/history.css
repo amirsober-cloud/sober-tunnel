@@ -207,3 +207,14 @@ body[data-t="light"]{--field:#ffffff}
   .dlg .st7{padding:10px;min-width:0}
   .dlg .st7 .k7{white-space:nowrap;letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis}
 }
+
+.quality-history { margin: 0 18px 14px; }
+.quality-history svg { display: block; width: 100%; }
+.quality-axis, .quality-notes { display: flex; gap: 8px 14px; flex-wrap: wrap; padding: 4px 12px; }
+.quality-axis { justify-content: space-between; }
+.quality-up { color: #23875b; fill: currentColor; }
+.quality-down { color: #d44848; fill: currentColor; }
+.quality-loss { color: #477ec9; fill: currentColor; }
+.quality-event { stroke: #c98929; stroke-width: 2; }
+.quality-history details { padding: 4px 12px 8px; }
+.quality-history ul { max-height: 9em; overflow: auto; }

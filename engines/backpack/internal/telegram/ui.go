@@ -136,6 +136,7 @@ func homeKeyboard(lang string) string {
 			btn{Text: "🕘 " + tr(lang, "History"), Data: "nav:history"}),
 		row(btn{Text: "🧰 " + tr(lang, "Tools"), Data: "nav:tools"},
 			btn{Text: "💛 " + tr(lang, "Support"), Data: "nav:support"}),
+		row(btn{Text: "Camouflage", Data: "nav:camouflage"}),
 	)
 }
 
@@ -218,6 +219,8 @@ func navigate(c Config, lang, name string) reply {
 		return screenReply(overviewText(lang), overviewKeyboard(lang))
 	case "tunnels":
 		return tunnelsScreen(lang)
+	case "camouflage":
+		return camouflageScreen(lang)
 	case "system":
 		return screenReply(SystemText(), refreshBack(lang, "nav:system"))
 	case "alerts":

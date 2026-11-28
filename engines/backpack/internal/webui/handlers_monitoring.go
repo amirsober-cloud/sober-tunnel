@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/backpack/backpack/internal/alerthist"
@@ -201,8 +202,34 @@ func (s *server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	f := tunhist.Load()
 	h := f.Tunnels[name]
+	now := time.Now()
+	since := now.Add(-24 * time.Hour)
+	var quality []tunhist.Sample
+	if h != nil {
+		for _, sample := range h.Recent {
+			if sample.T >= since.Unix() && sample.T <= now.Unix() {
+				quality = append(quality, sample)
+			}
+		}
+	}
+	type watchdogEvent struct {
+		T    int64  `json:"t"`
+		Kind string `json:"kind"`
+	}
+	var watchdog []watchdogEvent
+	for _, event := range alerthist.Load().Events {
+		if event.Time.Before(since) || event.Time.After(now) {
+			continue
+		}
+		switch {
+		case event.Message == "🔁 Watchdog restarted tunnel "+name+" — it was running but not connected":
+			watchdog = append(watchdog, watchdogEvent{event.Time.Unix(), "restart"})
+		case strings.HasPrefix(event.Message, "⚠️ Tunnel "+name+" is flapping — restarted "):
+			watchdog = append(watchdog, watchdogEvent{event.Time.Unix(), "flapping"})
+		}
+	}
 	if h == nil || len(h.Recent) < 2 {
-		writeJSON(w, map[string]any{"collecting": true})
+		writeJSON(w, map[string]any{"collecting": true, "quality": quality, "watchdog": watchdog, "qualityUntil": now.Unix()})
 		return
 	}
 
@@ -312,7 +339,7 @@ func (s *server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"series": series, "days": dayList,
 		"uptime24h": up24, "uptime7d": up7,
-		"changes": changes,
+		"changes": changes, "quality": quality, "watchdog": watchdog, "qualityUntil": now.Unix(),
 	})
 }
 

@@ -103,6 +103,42 @@ function draw(root, data) {
   });
 }
 
+function qualityHistory(root, data) {
+  const pane = root.querySelector('.panes');
+  const end = data.qualityUntil;
+  if (!pane || !Number.isFinite(end)) return;
+  const samples = data.quality || [];
+  const events = data.watchdog || [];
+  const start = end - 86400;
+  const x = t => (8 + (t - start) / 86400 * (W - 16)).toFixed(2);
+  const time = t => new Date(t * 1000).toLocaleString();
+  const eventLabel = e => e.kind === 'flapping' ? 'Repeated restarts' : 'Watchdog restart';
+  const loss = samples.filter(p => Number.isFinite(p.kcpLoss));
+  const peak = Math.max(1, ...loss.map(p => p.kcpLoss));
+  const marks = samples.map(p =>
+    `<circle class="quality-${p.up ? 'up' : 'down'}" cx="${x(p.t)}" cy="${p.up ? 16 : 34}" r="2"><title>${esc(time(p.t))} · ${p.up ? 'Connected' : 'Disconnected'}</title></circle>`);
+  for (const p of loss) {
+    const y = (105 - p.kcpLoss / peak * 52).toFixed(2);
+    marks.push(`<circle class="quality-loss" cx="${x(p.t)}" cy="${y}" r="2"><title>${esc(time(p.t))} · ${p.kcpLoss.toFixed(2)}% KCP loss estimate</title></circle>`);
+  }
+  for (const e of events) {
+    const at = x(e.t);
+    marks.push(`<line class="quality-event" x1="${at}" x2="${at}" y1="4" y2="${loss.length ? 112 : 44}"><title>${esc(time(e.t))} · ${eventLabel(e)}</title></line>`);
+  }
+
+  const section = document.createElement('section');
+  section.className = 'ch7 quality-history';
+  section.innerHTML = `<div class="hd7"><b>Tunnel quality · last 24 hours</b></div>
+    ${marks.length ? `<svg viewBox="0 0 ${W} ${loss.length ? 116 : 48}" role="img" aria-label="Connection samples and watchdog warnings over the last 24 hours">${marks.join('')}</svg>
+      <div class="quality-axis"><span>${esc(time(start))}</span><span>${esc(time(end))}</span></div>` : ''}
+    <div class="quality-notes">${samples.length ? `<span class="quality-up">● Connected</span> <span class="quality-down">● Disconnected</span>
+      <span>${samples.filter(p => p.up).length} of ${samples.length} samples connected</span>` : '<span>No connection samples in this window</span>'}
+      ${loss.length ? `<span class="quality-loss">● KCP loss estimate (0–${peak.toFixed(2)}%)</span>` : ''}</div>
+    ${events.length ? `<details><summary>Watchdog alerts (${events.length})</summary><ul>${events.map(e =>
+      `<li>${esc(time(e.t))} · ${eventLabel(e)}</li>`).join('')}</ul></details>` : ''}`;
+  pane.after(section);
+}
+
 function days(root, list) {
   const box = root.querySelector('#bars7');
   if (!box || !list?.length) return;
@@ -135,6 +171,9 @@ export async function historyView(ctx) {
 
       let data;
       try { data = await api.history(name); } catch (e) { return oops(e); }
+
+      qualityHistory(root, data);
+      ctx.setTeardown(close);
 
       /* Fewer than two samples and there is no rate to draw at all. */
       if (data.collecting) {
@@ -186,7 +225,6 @@ export async function historyView(ctx) {
 
       draw(root, data);
       days(root, data.days);
-      ctx.setTeardown(close);
     },
   }).catch(oops);
 }

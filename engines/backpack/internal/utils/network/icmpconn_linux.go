@@ -105,7 +105,7 @@ const xdiSockBuf = 8 << 20
 // listenICMP opens the raw ICMP socket both ends share. It needs privilege, and
 // says so plainly when it does not have it rather than failing obscurely later.
 // sockBuf sizes its buffers; 0 takes xdiSockBuf.
-func listenICMP(sockBuf int) (*icmp.PacketConn, error) {
+func listenICMP(sockBuf int, direct bool) (*icmp.PacketConn, error) {
 	pc, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
@@ -113,8 +113,34 @@ func listenICMP(sockBuf int) (*icmp.PacketConn, error) {
 		}
 		return nil, fmt.Errorf("xdi: could not open the ICMP socket: %w", err)
 	}
+	if direct {
+		if err := setXdiProbeMode(pc); err != nil {
+			pc.Close()
+			return nil, fmt.Errorf("xdi: could not configure path MTU probing: %w", err)
+		}
+	}
 	sizeICMPBuffers(pc, sockBuf)
 	return pc, nil
+}
+
+// Direct xDi probes the path MTU with complete datagrams. KCP over xDi keeps
+// the socket default because KCP treats a write error as a session failure.
+func setXdiProbeMode(pc *icmp.PacketConn) error {
+	sc, ok := pc.IPv4PacketConn().PacketConn.(syscall.Conn)
+	if !ok {
+		return errors.New("ICMP socket does not expose its descriptor")
+	}
+	raw, err := sc.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var optionErr error
+	if err := raw.Control(func(fd uintptr) {
+		optionErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_PROBE)
+	}); err != nil {
+		return err
+	}
+	return optionErr
 }
 
 // sizeICMPBuffers gives the raw socket room for a burst. It used to keep the
@@ -151,8 +177,8 @@ func sizeICMPBuffers(pc *icmp.PacketConn, sockBuf int) {
 
 // newICMPServerConn opens the server side: it will read echo requests and
 // answer with echo replies.
-func newICMPServerConn(token string, sockBuf int) (net.PacketConn, error) {
-	pc, err := listenICMP(sockBuf)
+func newICMPServerConn(token string, sockBuf int, direct bool) (net.PacketConn, error) {
+	pc, err := listenICMP(sockBuf, direct)
 	if err != nil {
 		return nil, err
 	}
@@ -171,8 +197,8 @@ func newICMPServerConnWith(pc icmpSocket, token string) net.PacketConn {
 
 // newICMPClientConn opens the client side: it will send echo requests and read
 // the replies.
-func newICMPClientConn(token string, sockBuf int) (net.PacketConn, error) {
-	pc, err := listenICMP(sockBuf)
+func newICMPClientConn(token string, sockBuf int, direct bool) (net.PacketConn, error) {
+	pc, err := listenICMP(sockBuf, direct)
 	if err != nil {
 		return nil, err
 	}

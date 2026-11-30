@@ -22,7 +22,7 @@ import (
 // strip KCP, and these functions are the general form of what that mode did
 // for spoof alone.
 //
-// Nothing here changes the carriers. Every function is a thin adapter over the
+// These functions share carrier constructors with KCP. Each is a thin adapter over the
 // same constructor the KCP path uses, so a fix to a carrier reaches both
 // callers at once.
 
@@ -81,14 +81,14 @@ func NewPckPacketConn(listening bool, token, addr string, carrier PcapCarrier) (
 // from their token. sockBuf sizes the socket's buffers; 0 takes the default.
 func NewXdiPacketConn(listening bool, token, addr string, sockBuf int) (net.PacketConn, net.Addr, error) {
 	if listening {
-		conn, err := newICMPServerConn(token, sockBuf)
+		conn, err := newICMPServerConn(token, sockBuf, true)
 		if err != nil {
 			return nil, nil, err
 		}
 		return conn, nil, nil
 	}
 
-	conn, err := newICMPClientConn(token, sockBuf)
+	conn, err := newICMPClientConn(token, sockBuf, true)
 	if err != nil {
 		return nil, nil, err
 	}

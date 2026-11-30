@@ -373,3 +373,26 @@ func TestANilSettledOwnsTheTunnel(t *testing.T) {
 		t.Fatalf("starts = %d, want 1", starts)
 	}
 }
+
+func TestReconnectGraceUsesDwellForFallbackChains(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		dwell     time.Duration
+		fallbacks []string
+		want      time.Duration
+	}{
+		{"default dwell", time.Minute, []string{"wss"}, time.Minute},
+		{"short dwell", 10 * time.Second, []string{"wss"}, 10 * time.Second},
+		{"minimum grace", time.Second, []string{"wss"}, 5 * time.Second},
+		{"maximum grace", 10 * time.Minute, []string{"wss"}, 5 * time.Minute},
+		{"single transport", 10 * time.Second, nil, 5 * time.Minute},
+		{"duplicate transport", 10 * time.Second, []string{"quic"}, 5 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := New("quic", tc.fallbacks, tc.dwell)
+			if c.regrace != tc.want {
+				t.Fatalf("reconnect grace = %s, want %s", c.regrace, tc.want)
+			}
+		})
+	}
+}

@@ -46,13 +46,14 @@ sequence — which costs nothing, because only one can be carrying traffic anywa
 The outgoing candidate is cancelled and given time to release its ports before
 the next one binds.
 
-## What it does not do
+## Recovery after an established transport drops
 
-It is a better *connect*, not live switching. There is no session migration: a
-carrier that is up keeps its own reconnect behaviour, and the chain leaves it
-alone. Rotation resumes only if a carrier that was working stays down for five
-minutes, which is the case where the carrier really has been taken away rather
-than a transient drop.
+After detecting that the control channel is down, each side gives the current
+transport up to one `fallback_dwell` to reconnect, with a minimum of five seconds
+and a maximum of five minutes. If the channel comes back during that window,
+the grace period resets. Otherwise the chain tries the next transport. Total
+outage time also includes failure detection and establishing the replacement
+connection. Existing sessions need to reconnect after a transport change.
 
 ## Relationship to backup addresses
 
@@ -104,10 +105,12 @@ timeout رد نشود.
 می‌گیرد؛ دو کاندید زنده سر همان پورت‌ها دعوا می‌کنند و دومی می‌بازد. پس پشت سر هم
 اجرا می‌شوند — که هزینه‌ای ندارد، چون در هر حال فقط یکی می‌تواند ترافیک حمل کند.
 
-**کاری که نمی‌کند:** این یک *اتصالِ* بهتر است، نه جابه‌جایی زنده. مهاجرت سشن وجود
-ندارد؛ حاملی که بالاست رفتار reconnect خودش را دارد و زنجیره کاری به آن ندارد.
-چرخش فقط وقتی از سر گرفته می‌شود که حاملی که کار می‌کرد **پنج دقیقه** پایین
-بماند — یعنی جایی که واقعاً حامل را گرفته‌اند، نه یک قطعی گذرا.
+**بازیابی پس از قطع اتصال برقرارشده:** پس از تشخیص قطع کانال کنترل، هر سمت به
+ترابری فعلی به اندازهٔ `fallback_dwell` فرصت اتصال دوباره می‌دهد. حداقل مهلت
+پنج ثانیه و حداکثر آن پنج دقیقه است. اگر کانال در این مهلت برگردد، شمارش انتظار
+از نو شروع می‌شود. در غیر این صورت، زنجیره سراغ ترابری بعدی می‌رود. زمان قطعی
+شامل تشخیص قطع و برقراری ترابری جایگزین هم می‌شود. اتصال‌های قبلی پس از تغییر
+ترابری باید دوباره برقرار شوند.
 
 **نسبتش با آدرس‌های پشتیبان:** `fallback_addrs` جوابِ «این آدرس دیگر جواب نمی‌دهد»
 است (IP فیلترشده، پورت بسته، edge دیگری از CDN). `fallback_transports` جوابِ «این

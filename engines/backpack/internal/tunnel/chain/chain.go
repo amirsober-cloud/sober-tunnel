@@ -89,6 +89,11 @@ func New(primary string, fallbacks []string, dwell time.Duration) *Chain {
 		seen[name] = true
 		c.candidates = append(c.candidates, name)
 	}
+	// Allow one dwell for the current transport to reconnect, within the
+	// minimum attempt window and the original five-minute maximum.
+	if !c.Single() {
+		c.regrace = min(max(dwell, c.windowFloor), c.regrace)
+	}
 	return c
 }
 
@@ -207,9 +212,8 @@ func (c *Chain) attempt(parent context.Context, name string, window time.Duratio
 }
 
 // hold stays on a settled candidate. It gives up only when the candidate has
-// been continuously down for regrace — a long time on purpose, because every
-// transport already reconnects on its own and rotating through a transient drop
-// would replace a short outage with a longer one.
+// been continuously down for the reconnect grace. The current transport can
+// reconnect during that window without rotating after a brief interruption.
 func (c *Chain) hold(ctx context.Context, name string, at Attempt) {
 	ticker := time.NewTicker(c.poll)
 	defer ticker.Stop()

@@ -103,3 +103,29 @@ func TestAServerTunnelRendersTheChain(t *testing.T) {
 		t.Fatalf("a server tunnel dropped the chain:\n%s", out)
 	}
 }
+
+func TestWebFallbackEditPreservesOrderAndCanClear(t *testing.T) {
+	spec := TunnelSpec{Transport: "quic"}
+	list, dwell := "wssmux, wss, quic, wssmux", 10
+	edit := TunnelEdit{FallbackTransports: &list, FallbackDwell: &dwell}
+	if changed, err := edit.editFallbacks(&spec); err != nil || !changed {
+		t.Fatalf("fallback edit: changed=%v, err=%v", changed, err)
+	}
+	if got := strings.Join(spec.FallbackTransports, ","); got != "wssmux,wss" || spec.FallbackDwell != 10 {
+		t.Fatalf("saved order=%q, dwell=%d", got, spec.FallbackDwell)
+	}
+	if changed, err := edit.editFallbacks(&spec); err != nil || changed {
+		t.Fatalf("repeat: changed=%v, err=%v", changed, err)
+	}
+	list = "unknown"
+	if changed, err := edit.editFallbacks(&spec); err == nil || changed {
+		t.Fatalf("invalid edit: changed=%v, err=%v", changed, err)
+	}
+	if got := strings.Join(spec.FallbackTransports, ","); got != "wssmux,wss" || spec.FallbackDwell != 10 {
+		t.Fatalf("invalid edit altered order=%q, dwell=%d", got, spec.FallbackDwell)
+	}
+	list = ""
+	if changed, err := edit.editFallbacks(&spec); err != nil || !changed || len(spec.FallbackTransports) != 0 || spec.FallbackDwell != 0 {
+		t.Fatalf("clear: changed=%v, err=%v, order=%v, dwell=%d", changed, err, spec.FallbackTransports, spec.FallbackDwell)
+	}
+}

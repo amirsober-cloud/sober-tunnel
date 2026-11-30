@@ -145,6 +145,7 @@ function read(root) {
  * only to have it rejected is worse than one that never asked.
  */
 const isMux = t => ['tcpmux', 'wsmux', 'wssmux', 'kcp', 'xdi', 'spoof', 'pck'].includes(t);
+const fallbackCapable = t => ['tcp', 'tcpmux', 'stealth', 'ws', 'wss', 'wsmux', 'wssmux', 'kcp', 'quic', 'udp', 'xdi', 'pck'].includes(t);
 const needsTLS = t => ['wss', 'wssmux'].includes(t);
 const isKCP = t => ['kcp', 'xdi', 'spoof', 'pck'].includes(t);
 const isDatagram = t => ['udp', 'kcp', 'xdi', 'quic', 'pck'].includes(t);
@@ -180,6 +181,8 @@ function shapeForTransport(root, settings, tunnel) {
   show('.certrow', server && needsTLS(t));
 
   // Which half of the tunnel this is decides the rest.
+  show(byName('fallbackTransports'), fallbackCapable(t));
+  show(byName('fallbackDwell'), fallbackCapable(t));
   show(byName('serverAddr'), !server);
   show(byName('ports'), server);
   show(byName('tune.acceptUDP'), server);
@@ -595,6 +598,7 @@ export async function editView(ctx) {
         syncControls(root);
         paintDescriptions(root, wireControls.opts);
         root.addEventListener('change', ev => {
+          if (ev.target.name === 'transport') shapeForTransport(root, { ...settings, transport: ev.target.value }, t);
           if (ev.target.name === 'transport' || ev.target.name === 'preset') paintDescriptions(root, wireControls.opts);
         });
       }
@@ -636,6 +640,10 @@ export async function editView(ctx) {
       }
       save?.addEventListener('click', async () => {
         const payload = direct ? { name, direct: readDirect(root) } : { name, ...read(root) };
+        if (!direct && payload.fallbackDwell !== undefined && (!Number.isSafeInteger(payload.fallbackDwell) || payload.fallbackDwell < 0)) {
+          toast('Enter a non-negative whole number for the fallback wait.', true);
+          return;
+        }
         save.disabled = true;
         try {
           const r = await api.tunnelEdit(payload);
@@ -655,8 +663,11 @@ export async function editView(ctx) {
              and will not reach it. Its setup link describes the tunnel as it
              is now, and applying it on the kharej brings that end into step —
              so the dialog stays open on the one line that does it. */
-          const both = !direct && tunnelIsIranEnd(t, settings) && ['transport', 'tunnelPort', 'preset']
-            .some(k => payload[k] !== undefined && String(payload[k]) !== String(k === 'tunnelPort' ? bindValue(settings) : settings[k] ?? ''));
+          const both = !direct && tunnelIsIranEnd(t, settings) && ['transport', 'tunnelPort', 'preset', 'fallbackTransports', 'fallbackDwell']
+            .some(k => payload[k] !== undefined && String(payload[k]) !== String(
+              k === 'tunnelPort' ? bindValue(settings)
+              : k === 'fallbackTransports' ? (settings[k] ?? []).join(', ')
+              : settings[k] ?? ''));
           if (both && !r.node) {
             try {
               handOver(root, await api.tunnelLink(name), close);

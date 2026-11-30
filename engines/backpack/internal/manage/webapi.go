@@ -3,11 +3,14 @@ package manage
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"net"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/optimize"
@@ -674,6 +677,9 @@ func specFromNew(n NewTunnel) (TunnelSpec, error) {
 // TunnelEdit is the set of changes the panel's Edit form can make. Every field
 // is optional: an empty one leaves that setting exactly as it is.
 type TunnelEdit struct {
+	FallbackTransports *string `json:"fallbackTransports"`
+	FallbackDwell      *int    `json:"fallbackDwell"`
+
 	ServerAddr string    `json:"serverAddr"` // client only
 	TunnelPort string    `json:"tunnelPort"`
 	Ports      string    `json:"ports"` // server only, comma-separated
@@ -724,6 +730,7 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 	changed := false
 	for _, step := range []func(*TunnelSpec) (bool, error){
 		e.editTransport,
+		e.editFallbacks,
 		func(s *TunnelSpec) (bool, error) { return e.editTuning(s, shown) },
 		e.editCertificate,
 		e.editTunnelPort,
@@ -762,6 +769,33 @@ func (e TunnelEdit) editTransport(s *TunnelSpec) (bool, error) {
 	// is the hardest kind to debug.
 	clearForTransport(s)
 	return true, nil
+}
+
+func (e TunnelEdit) editFallbacks(s *TunnelSpec) (bool, error) {
+	if e.FallbackTransports == nil && e.FallbackDwell == nil {
+		return false, nil
+	}
+	list := s.FallbackTransports
+	if e.FallbackTransports != nil {
+		list = strings.Split(*e.FallbackTransports, ",")
+	}
+	clean, err := cleanChain(s.Transport, list)
+	if err != nil {
+		return false, err
+	}
+	dwell := s.FallbackDwell
+	if e.FallbackDwell != nil {
+		dwell = *e.FallbackDwell
+	}
+	if dwell < 0 || int64(dwell) > int64(math.MaxInt64)/int64(time.Second) {
+		return false, fmt.Errorf("fallback dwell is outside the supported range")
+	}
+	if len(clean) == 0 {
+		dwell = 0
+	}
+	changed := !slices.Equal(clean, s.FallbackTransports) || dwell != s.FallbackDwell
+	s.FallbackTransports, s.FallbackDwell = clean, dwell
+	return changed, nil
 }
 
 // editTuning applies the preset, then whichever manual knobs the operator
@@ -958,6 +992,9 @@ func (e TunnelEdit) editProxyProtocol(s *TunnelSpec) (bool, error) {
 // TunnelSettings is a tunnel's current editable state, for filling the panel's
 // Edit form.
 type TunnelSettings struct {
+	FallbackTransports []string `json:"fallbackTransports,omitempty"`
+	FallbackDwell      int      `json:"fallbackDwell"`
+
 	Name       string `json:"name"`
 	Role       string `json:"role"`
 	Transport  string `json:"transport"`
@@ -1002,6 +1039,9 @@ func TunnelSettingsOf(name string) (TunnelSettings, error) {
 		return TunnelSettings{}, err
 	}
 	out := TunnelSettings{
+		FallbackTransports: s.FallbackTransports,
+		FallbackDwell:      s.FallbackDwell,
+
 		Name:          s.Name,
 		Role:          s.Role,
 		Transport:     s.Transport,

@@ -235,6 +235,7 @@ func TestTheFormSendsNumbersForTheFieldsGoDeclaresNumeric(t *testing.T) {
 	want := map[string]bool{}
 	for prefix, v := range map[string]any{
 		"":        manage.NewTunnel{},
+		"@edit":   manage.TunnelEdit{},
 		"@direct": manage.NewDirectTunnel{},
 		"tune.":   manage.FineTune{},
 		"limits.": manage.TunnelLimits{},
@@ -246,10 +247,14 @@ func TestTheFormSendsNumbersForTheFieldsGoDeclaresNumeric(t *testing.T) {
 			if name == "" || name == "-" {
 				continue
 			}
-			switch f.Type.Kind() {
+			fieldType := f.Type
+			if fieldType.Kind() == reflect.Pointer {
+				fieldType = fieldType.Elem()
+			}
+			switch fieldType.Kind() {
 			case reflect.Int, reflect.Int64, reflect.Uint32, reflect.Uint64:
-				if prefix == "@direct" {
-					want[name] = true // direct fields sit at the top level
+				if prefix == "@direct" || prefix == "@edit" {
+					want[name] = true // edit and direct fields sit at the top level
 				} else {
 					want[prefix+name] = true
 				}

@@ -1,0 +1,35 @@
+name: Start verified Sober Tunnel v0.4.9 release
+
+on:
+  push:
+    branches: [work/publish-v049]
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_VERSION: v0.4.9
+      VALIDATION_RUN: '46483137550'
+      EXPECTED_SOURCE: '1508de9d91b6d95939bc4d3ba19a88c7c026bad0'
+    steps:
+      - name: Verify source and dispatch the signed release workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          for attempt in $(seq 1 58); do
+            status=$(gh api "repos/$repo/actions/runs/$VALIDATION_RUN" --jq .status)
+            [[ "$status" == completed ]] && break
+            sleep 30
+          done
+          validated=$(gh api "repos/$repo/actions/runs/$VALIDATION_RUN" --jq 'select(.status == "completed" and .conclusion == "success" and .path == ".github/workflows/v2-validation.yml") | .head_sha')
+          test "$validated" = "$EXPECTED_SOURCE"
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SOURCE"
+          gh release create "$RELEASE_VERSION" --repo "$repo" --draft --target "$EXPECTED_SOURCE" --title "$RELEASE_VERSION — Fallback Transports in the web panel" --notes "Configure an ordered fallback transport list and its wait time in Tunnels > Edit > Connection. An empty list disables transport fallback. Use the same order and wait on both ends."
+          gh workflow run camouflage-release.yml --repo "$repo" --ref main -f version="$RELEASE_VERSION" -f validation_run="$VALIDATION_RUN"

@@ -15,8 +15,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_VERSION: v0.4.8
-      VALIDATION_RUN: '46463980265'
-      EXPECTED_SOURCE: '39fe0c4a45c3db8a07611fefa3645920c660e2bc'
+      VALIDATION_RUN: '46467467240'
+      EXPECTED_SOURCE: '69e315e76431687be66c502a5665506e784e94da'
     steps:
       - name: Verify source and dispatch the signed release workflow
         shell: bash

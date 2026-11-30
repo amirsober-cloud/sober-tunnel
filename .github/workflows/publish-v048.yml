@@ -1,0 +1,30 @@
+name: Start verified Sober Tunnel v0.4.8 release
+
+on:
+  push:
+    branches: [work/publish-v048]
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_VERSION: v0.4.8
+      VALIDATION_RUN: '46463980265'
+      EXPECTED_SOURCE: '39fe0c4a45c3db8a07611fefa3645920c660e2bc'
+    steps:
+      - name: Verify source and dispatch the signed release workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          validated=$(gh api "repos/$repo/actions/runs/$VALIDATION_RUN" --jq 'select(.status == "completed" and .conclusion == "success" and .path == ".github/workflows/v2-validation.yml") | .head_sha')
+          test "$validated" = "$EXPECTED_SOURCE"
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SOURCE"
+          gh release create "$RELEASE_VERSION" --repo "$repo" --draft --target "$EXPECTED_SOURCE" --title "$RELEASE_VERSION — Tunnel recovery and Direct xDi MTU" --notes "BackPack now uses fallback_dwell as the reconnect grace for an established transport with a fallback. Direct xDi probes the IPv4 path MTU without local fragmentation. Linux tests also cover UDP forwarding over WSS and WSSMux."
+          gh workflow run camouflage-release.yml --repo "$repo" --ref main -f version="$RELEASE_VERSION" -f validation_run="$VALIDATION_RUN"

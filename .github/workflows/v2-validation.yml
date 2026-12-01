@@ -33,7 +33,7 @@ jobs:
           go test -count=1 -timeout 3m ./engines/backpack/internal/tunnel/chain ./engines/backpack/internal/server ./engines/backpack/internal/server/transport ./engines/backpack/internal/webui
       - name: Test fallback with live tunnels
         run: >-
-          go test -v -count=1 -timeout 4m ./engines/backpack/internal/e2e
+          go test -v -count=1 -timeout 6m ./engines/backpack/internal/e2e
           -run '^(TestClientFallsBackToATransportTheServerSpeaks|TestServerRotatesToTheTransportTheClientIsUsing|TestTwoRotatingEndsStartedOutOfStepConverge|TestQUICToWSSRecovery)$'
       - name: Package Linux executables
         env:

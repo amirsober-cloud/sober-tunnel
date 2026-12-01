@@ -52,8 +52,8 @@ type Chain struct {
 	candidates []string
 	dwell      time.Duration
 	regrace    time.Duration
-	// teardown is how long to wait after cancelling a candidate before binding
-	// the next one, so the ports the last one held are actually free.
+	// teardown preserves the pause between candidates on both peers. The
+	// server also waits for its listeners to close before this pause.
 	teardown time.Duration
 	// hooks, all optional
 	log      func(string)
@@ -170,7 +170,6 @@ func (c *Chain) attempt(parent context.Context, name string, window time.Duratio
 		cancel()
 		if at.Wait != nil {
 			at.Wait()
-			return
 		}
 		if len(c.candidates) > 1 {
 			select {

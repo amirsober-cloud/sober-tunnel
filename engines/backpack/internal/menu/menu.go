@@ -88,9 +88,9 @@ func Run() {
 			updateMenu()
 		case "9":
 			uninstallMenu()
-		case "11":
-			camouflageMenu()
 		case "10":
+			camouflageMenu()
+		case "11":
 			tui.Info("Goodbye!")
 			return
 		default:
@@ -131,8 +131,8 @@ func printMenu() {
 	}
 	menuItem(8, "Update", updateDesc)
 	menuItem(9, "Uninstall", "remove everything")
-	menuItem(11, "Camouflage", "Camouflage setup and instance management")
-	menuItem(10, "Exit", "")
+	menuItem(10, "Camouflage", "Camouflage setup and instance management")
+	menuItem(11, "Exit", "")
 	fmt.Println()
 }
 

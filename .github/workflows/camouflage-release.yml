@@ -2,19 +2,18 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.4.1"]
+    tags: ["v0.4.10"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.4.1
+        default: v0.4.10
         type: string
 
       validation_run:
         description: Successful v2 validation run for the same engine source
-        required: true
-        default: '44920800805'
+        required: false
         type: string
 
 permissions:
@@ -29,7 +28,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
-      VALIDATION_RUN: ${{ inputs.validation_run || '44920800805' }}
     steps:
       - name: Resolve draft release source
         id: source
@@ -37,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Camouflage equal-load scheduling and nonblocking stream admission."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Adds the Fallback tab, waits for listener shutdown during transport changes, and renumbers Camouflage to 10 and Exit to 11. Signed Linux amd64 and arm64 packages are included."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -89,7 +87,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
-      VALIDATION_RUN: ${{ inputs.validation_run || '44920800805' }}
+      VALIDATION_RUN: ${{ inputs.validation_run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -138,6 +136,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "$VALIDATION_RUN" ]]; then
+            VALIDATION_RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/v2-validation.yml/runs?head_sha=$(git rev-parse HEAD)&status=success" --jq '.workflow_runs[0].id // empty')"
+          fi
           [[ "$VALIDATION_RUN" =~ ^[0-9]+$ ]]
           for attempt in $(seq 1 50); do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" > "$RUNNER_TEMP/validation.json"

@@ -115,7 +115,7 @@ remaining live-route checks. No actual Iran server was available for those check
 
 ## Terminal camouflage management
 
-Run `sudo sober-tunnel` and choose **11) Camouflage**, or **Manage → Camouflage**.
+Run `sudo sober-tunnel` and choose **10) Camouflage**, or **Manage → Camouflage**.
 Set up the foreign exit first, export its pairing token, then set up the Iran hub.
 The terminal menu uses the same named instances and systemd services as the web
 panel. It exposes the native setup/edit flags (including mimic/persona settings),

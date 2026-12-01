@@ -22,9 +22,10 @@ permissions:
   actions: read
 
 jobs:
-  release:
+  source:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
@@ -53,9 +54,46 @@ jobs:
               f.write('commit=' + commit + '\n')
           PY
 
+  arm64:
+    needs: source
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.source.outputs.commit }}
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+          cache-dependency-path: |
+            go.work.sum
+            engines/backpack/go.sum
+            engines/camouflage/go.sum
+      - name: Install static capture build tools
+        run: sudo apt-get update && sudo apt-get install -y build-essential flex bison libpcap-dev
+      - name: Build and verify Linux ARM64 archive
+        run: GOARCH=arm64 bash scripts/package.sh
+      - name: Test fallback and listener lifecycle on Linux ARM64
+        run: go test -timeout 3m ./engines/backpack/internal/tunnel/chain ./engines/backpack/internal/server ./engines/backpack/internal/server/transport ./engines/backpack/internal/webui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64
+          path: build/sober-tunnel_linux_arm64.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [source, arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+      VALIDATION_RUN: ${{ inputs.validation_run || '44920800805' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -78,7 +116,7 @@ jobs:
         run: bash -n install.sh scripts/build.sh scripts/package.sh
 
       - name: Build both Linux executables and archive
-        run: bash scripts/package.sh
+        run: GOARCH=amd64 bash scripts/package.sh
 
       - name: Run Linux engine and native pairing checks
         run: |
@@ -87,6 +125,7 @@ jobs:
           node --input-type=module --check < engines/backpack/internal/webui/panel/js/views/mimic-tools.js
           go test -race -timeout 3m ./engines/camouflage/internal/mimic ./engines/camouflage/internal/securestream ./engines/camouflage/internal/resumestream ./engines/camouflage/internal/pool ./engines/camouflage/internal/ingress ./engines/camouflage/tooling ./engines/backpack/internal/mimicmgr
           go test -timeout 3m ./engines/backpack/internal/webui
+          go test -timeout 3m ./engines/backpack/internal/tunnel/chain ./engines/backpack/internal/server ./engines/backpack/internal/server/transport
           go test -timeout 3m ./...
           go test -timeout 3m ./engines/backpack/internal/app ./engines/backpack/internal/cli
           go vet ./...
@@ -117,11 +156,17 @@ jobs:
           git diff --exit-code "$validated_sha" HEAD -- . ':!docs/**' ':!README.md' ':!.github/**' ':!engines/backpack/scripts/build-libpcap.sh'
           git diff --exit-code --ignore-matching-lines='^#' "$validated_sha" HEAD -- engines/backpack/scripts/build-libpcap.sh
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-arm64
+          path: build
+
       - name: Sign release checksums
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           test -n "$RELEASE_SIGNING_KEY"
+          (cd build && sha256sum sober-tunnel_linux_{amd64,arm64}.tar.gz > SHA256SUMS)
           go run ./engines/backpack/tools/signsums build/SHA256SUMS "$RELEASE_VERSION"
           test -s build/SHA256SUMS.sig
 
@@ -131,7 +176,7 @@ jobs:
           set -euo pipefail
           test "$(gh release view "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
           (cd build && sha256sum -c SHA256SUMS)
-          gh release upload "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" build/sober-tunnel_linux_amd64.tar.gz build/SHA256SUMS build/SHA256SUMS.sig --clobber
+          gh release upload "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" build/sober-tunnel_linux_{amd64,arm64}.tar.gz build/SHA256SUMS build/SHA256SUMS.sig --clobber
           if [[ "$RELEASE_VERSION" == *-rc.* ]]; then
             gh release edit "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           else

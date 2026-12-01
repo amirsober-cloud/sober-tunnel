@@ -2,6 +2,7 @@ package chain
 
 import (
 	"context"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -371,6 +372,45 @@ func TestANilSettledOwnsTheTunnel(t *testing.T) {
 	defer mu.Unlock()
 	if starts != 1 {
 		t.Fatalf("starts = %d, want 1", starts)
+	}
+}
+
+func TestRotationWaitsForPreviousListenerToClose(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	c := fast("tcp", "wss")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var rotated bool
+	c.Run(ctx, false, func(attemptCtx context.Context, name string) Attempt {
+		if name == "wss" {
+			rotated = true
+			replacement, err := net.Listen("tcp", listener.Addr().String())
+			if err != nil {
+				t.Errorf("fallback could not bind the previous listener's port: %v", err)
+			} else {
+				replacement.Close()
+			}
+			cancel()
+			return Attempt{}
+		}
+		return Attempt{
+			Settled: func() bool { return false },
+			Wait: func() {
+				if attemptCtx.Err() == nil {
+					t.Error("cleanup started before the attempt was cancelled")
+				}
+				if err := listener.Close(); err != nil {
+					t.Error(err)
+				}
+			},
+		}
+	})
+	if !rotated {
+		t.Fatal("fallback did not start")
 	}
 }
 

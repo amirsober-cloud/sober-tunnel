@@ -6,6 +6,45 @@ on:
 permissions:
   contents: read
 jobs:
+  fallback:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+          cache-dependency-path: |
+            go.work.sum
+            engines/backpack/go.sum
+            engines/camouflage/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
+      - name: Check edit panel and listener lifecycle
+        run: |
+          node --input-type=module --check < engines/backpack/internal/webui/panel/js/views/edit.js
+          go test -count=1 -timeout 3m ./engines/backpack/internal/tunnel/chain ./engines/backpack/internal/server ./engines/backpack/internal/server/transport ./engines/backpack/internal/webui
+      - name: Test fallback with live tunnels
+        run: >-
+          go test -v -count=1 -timeout 4m ./engines/backpack/internal/e2e
+          -run '^(TestClientFallsBackToATransportTheServerSpeaks|TestServerRotatesToTheTransportTheClientIsUsing|TestTwoRotatingEndsStartedOutOfStepConverge|TestQUICToWSSRecovery)$'
+      - name: Package Linux executables
+        env:
+          GOARCH: ${{ matrix.arch }}
+        run: bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sober-tunnel-linux-${{ matrix.arch }}
+          path: build/sober-tunnel_linux_${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -113,7 +113,13 @@ func (f portForwarder) listen(localAddr, remoteAddr string) {
 	// The same port number, over UDP, when the tunnel forwards UDP. Its flows
 	// travel through the tunnel exactly like TCP connections do.
 	if f.acceptUDP {
-		go startUDPForward(f.ctx, f.log, localAddr, remoteAddr, f.admitUDP)
+		f.listeners.hold()
+		go func() {
+			defer f.listeners.release()
+			if f.ctx.Err() == nil {
+				startUDPForward(f.ctx, f.log, localAddr, remoteAddr, f.admitUDP)
+			}
+		}()
 	}
 
 	<-f.ctx.Done()

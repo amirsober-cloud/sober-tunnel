@@ -40,6 +40,8 @@ import (
 // chain polls it and never blocks on it.
 type Attempt struct {
 	Settled func() bool
+	// Wait runs after cancellation to let the attempt release its resources.
+	Wait func()
 }
 
 // Starter launches one candidate under ctx. Cancelling ctx must tear it down.
@@ -161,10 +163,15 @@ func (c *Chain) Run(ctx context.Context, sweep bool, start Starter) {
 // attempt runs one candidate and returns when it is time to try another.
 func (c *Chain) attempt(parent context.Context, name string, window time.Duration, start Starter) {
 	ctx, cancel := context.WithCancel(parent)
+	at := start(ctx, name)
 	// Cancelling is not instant: the candidate's listeners have to notice and
 	// let go of their ports before the next candidate asks for them.
 	defer func() {
 		cancel()
+		if at.Wait != nil {
+			at.Wait()
+			return
+		}
 		if len(c.candidates) > 1 {
 			select {
 			case <-time.After(c.teardown):
@@ -173,7 +180,6 @@ func (c *Chain) attempt(parent context.Context, name string, window time.Duratio
 		}
 	}()
 
-	at := start(ctx, name)
 	if at.Settled == nil {
 		// Nothing to watch — the caller does not distinguish states, so this
 		// candidate owns the tunnel until the whole thing stops.

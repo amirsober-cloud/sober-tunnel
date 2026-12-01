@@ -145,12 +145,62 @@ function read(root) {
  * only to have it rejected is worse than one that never asked.
  */
 const isMux = t => ['tcpmux', 'wsmux', 'wssmux', 'kcp', 'xdi', 'spoof', 'pck'].includes(t);
-const fallbackCapable = t => ['tcp', 'tcpmux', 'stealth', 'ws', 'wss', 'wsmux', 'wssmux', 'kcp', 'quic', 'udp', 'xdi', 'pck'].includes(t);
+const fallbackTransports = ['tcp', 'tcpmux', 'stealth', 'ws', 'wss', 'wsmux', 'wssmux', 'kcp', 'quic', 'udp', 'xdi', 'pck'];
+const fallbackCapable = t => fallbackTransports.includes(t);
 const needsTLS = t => ['wss', 'wssmux'].includes(t);
 const isKCP = t => ['kcp', 'xdi', 'spoof', 'pck'].includes(t);
 const isDatagram = t => ['udp', 'kcp', 'xdi', 'quic', 'pck'].includes(t);
 const takesProxyProtocol = t =>
   ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck'].includes(t);
+
+function wireFallback(root) {
+  const field = root.querySelector('[name="fallbackTransports"]');
+  const primary = root.querySelector('[name="transport"]');
+  const choice = root.querySelector('#edit-fallback-choice');
+  const add = root.querySelector('[data-fallback-add]');
+  const order = root.querySelector('[data-fallback-order]');
+  const selected = field.value.split(',').map(value => value.trim()).filter(Boolean);
+
+  function render() {
+    const available = fallbackTransports.filter(value => value !== primary.value && !selected.includes(value));
+    choice.replaceChildren(new Option(available.length ? 'Choose a transport' : 'All transports added', ''));
+    for (const value of available) choice.add(new Option(value, value));
+    choice.disabled = available.length === 0;
+    add.disabled = true;
+    order.hidden = selected.length === 0;
+    order.replaceChildren();
+    selected.forEach((value, index) => {
+      const item = document.createElement('li');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', 'Remove ' + value);
+      remove.addEventListener('click', () => {
+        selected.splice(index, 1);
+        update();
+        (order.children[index]?.querySelector('button') || choice).focus();
+      });
+      item.append(value, remove);
+      order.append(item);
+    });
+  }
+
+  function update() {
+    field.value = selected.join(', ');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    render();
+  }
+
+  choice.addEventListener('change', () => { add.disabled = !choice.value; });
+  add.addEventListener('click', () => {
+    if (!choice.value) return;
+    selected.push(choice.value);
+    update();
+    (choice.disabled ? order.lastElementChild.querySelector('button') : choice).focus();
+  });
+  primary.addEventListener('change', render);
+  render();
+}
 
 function shapeForTransport(root, settings, tunnel) {
   const t = String(settings.transport || tunnel?.transport || '').toLowerCase();
@@ -181,8 +231,8 @@ function shapeForTransport(root, settings, tunnel) {
   show('.certrow', server && needsTLS(t));
 
   // Which half of the tunnel this is decides the rest.
-  show(byName('fallbackTransports'), fallbackCapable(t));
-  show(byName('fallbackDwell'), fallbackCapable(t));
+  show('[data-fallback-tab]', fallbackCapable(t));
+  root.querySelector('[data-tab="Fallback"]').toggleAttribute('data-off', !fallbackCapable(t));
   show(byName('serverAddr'), !server);
   show(byName('ports'), server);
   show(byName('tune.acceptUDP'), server);
@@ -590,6 +640,7 @@ export async function editView(ctx) {
          * 85.10.11.51:443 has to see that on the next visit, or accepting the
          * field unchanged would quietly widen the tunnel to every interface. */
         fill(root, { ...settings, tunnelPort: bindValue(settings) });
+        wireFallback(root);
         /* The family is not a field, so fill() never touches it and the dialog
            opened showing whichever one the preview happened to be drawn with —
            WebSocket, on every tunnel, including a TCP one. It is derived: the

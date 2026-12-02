@@ -15,3 +15,20 @@ const pairing=Buffer.from(JSON.stringify({v:2,ip:'192.0.2.4',auth:'0123456789abc
 const imported=pairingFlags(pairing);
 assert.equal(imported['target-ip'],'192.0.2.4');assert.equal(imported['tls-port'],'243');assert.equal(imported.mimics.split(',').length,10);assert.equal(imported['postgres-port'],'5432');
 assert.equal(pairingFlags('0123456789abcdef0123456789abcdef'),null);
+
+const apiSource = await readFile(new URL('../panel/js/api.js', import.meta.url), 'utf8');
+globalThis.document = { documentElement: { dataset: { base: '/panel-prefix' } } };
+const requests = [];
+const snapshot = { sent: 123, received: 456 };
+globalThis.fetch = async path => {
+  requests.push(path);
+  return { ok: true, json: async () => snapshot };
+};
+const { mimicTraffic } = await import('data:text/javascript;base64,' + Buffer.from(apiSource).toString('base64'));
+assert.deepEqual(await mimicTraffic('local-instance'), snapshot);
+assert.deepEqual(await mimicTraffic('remote-instance', 'remote & peer'), snapshot);
+assert.deepEqual(requests, [
+  '/panel-prefix/api/mimic?node=&traffic=1&name=local-instance',
+  '/panel-prefix/api/mimic?node=remote%20%26%20peer&traffic=1&name=remote-instance',
+]);
+console.log('Camouflage traffic uses the panel prefix for local and remote instances');

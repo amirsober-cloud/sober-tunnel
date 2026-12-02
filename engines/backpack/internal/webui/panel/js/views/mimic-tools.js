@@ -113,10 +113,7 @@ function operation(command) {
   }
   async function pollTraffic(instance, server) {
     try {
-      const url='/api/mimic?name='+encodeURIComponent(instance)+'&traffic=1'+(server?'&node='+encodeURIComponent(server):'');
-      const response=await fetch(url,{credentials:'same-origin',cache:'no-store'});
-      if(!response.ok) throw new Error('Traffic unavailable');
-      const data=await response.json();
+      const data=await api.mimicTraffic(instance,server);
       if(closed||current!==instance||node!==server)return;
       const fresh=Date.now()-data.timestamp<5000;
       if(fresh&&trafficPrevious&&data.started===trafficPrevious.started&&data.timestamp>trafficPrevious.timestamp){
@@ -126,7 +123,7 @@ function operation(command) {
       }
       trafficPrevious=fresh?data:null;
       const last=trafficSamples.at(-1)||[0,0];
-      get('mimic-traffic-status').textContent=fresh?`Sent ${Math.round(last[0]).toLocaleString()} B/s · Received ${Math.round(last[1]).toLocaleString()} B/s · Total sent ${Number(data.sent).toLocaleString()} B · received ${Number(data.received).toLocaleString()} B (since core start)`:'Core stopped or metrics unavailable';
+      get('mimic-traffic-status').textContent=fresh?`Sent ${Math.round(last[0]).toLocaleString()} B/s · Received ${Math.round(last[1]).toLocaleString()} B/s · Total sent ${Number(data.sent).toLocaleString()} B · received ${Number(data.received).toLocaleString()} B`:'Core stopped or metrics unavailable';
       const max=Math.max(1,...trafficSamples.flat());
       for(const [id,index] of [['mimic-tx',0],['mimic-rx',1]])get(id).setAttribute('points',trafficSamples.map((v,i)=>`${i*600/59},${135-v[index]/max*130}`).join(' '));
     }catch(e){if(!closed&&current===instance&&node===server)get('mimic-traffic-status').textContent=e.message;}

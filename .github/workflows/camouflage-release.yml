@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.4.10"]
+    tags: ["v0.4.11"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.4.10
+        default: v0.4.11
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Adds the Fallback tab, waits for listener shutdown during transport changes, and renumbers Camouflage to 10 and Exit to 11. Signed Linux amd64 and arm64 packages are included."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Fixes the Camouflage traffic chart on local and linked servers. Clarifies that transport fallback keeps the tunnel in Reverse mode and that QUIC requires UDP reachability. Signed Linux amd64 and arm64 packages are included."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -137,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$VALIDATION_RUN" ]]; then
-            VALIDATION_RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/v2-validation.yml/runs?head_sha=$(git rev-parse HEAD)&status=success" --jq '.workflow_runs[0].id // empty')"
+            VALIDATION_RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/v2-validation.yml/runs?head_sha=$(git rev-parse HEAD)&branch=work%2Frelease-validation" --jq '.workflow_runs[0].id // empty')"
           fi
           [[ "$VALIDATION_RUN" =~ ^[0-9]+$ ]]
           for attempt in $(seq 1 50); do

@@ -10,7 +10,7 @@ import (
 
 const (
 	// Version of the backpack engine.
-	Version     = "v0.4.10"
+	Version     = "v0.4.11"
 	EngineName  = "SoberLinkPack"
 	ShowcaseURL = ""
 

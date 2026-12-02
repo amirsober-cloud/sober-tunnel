@@ -16,13 +16,14 @@
     <div class="pane" data-tab="Fallback" hidden>
       <input name="fallbackTransports" type="hidden">
       <div class="f">
-        <label for="edit-fallback-choice">Fallback transports</label>
+        <label for="edit-fallback-choice">Reverse fallback transports</label>
         <div class="withbtn">
           <select id="edit-fallback-choice"></select>
           <button type="button" data-fallback-add>Add</button>
         </div>
         <ol data-fallback-order aria-label="Fallback order" hidden></ol>
         <div class="hint">Transports are tried in this order after the primary. Use the same order on both ends. An empty list turns fallback off.</div>
+        <div class="hint">The tunnel stays in Reverse mode when it switches transports. QUIC needs UDP to be reachable between the peers.</div>
       </div>
       <div class="f"><label for="edit-fallback-dwell">Fallback wait (seconds)</label><input id="edit-fallback-dwell" name="fallbackDwell" type="number" min="0" step="1" placeholder="60"><div class="hint">Use the same value on both ends. Empty or 0 uses 60 seconds.</div></div>
     </div>

@@ -25,10 +25,15 @@ they are not the entrypoint for the integrated product.
 bash <(curl -fsSL https://raw.githubusercontent.com/amirsober-cloud/sober-tunnel/main/install.sh)
 ```
 
-نصب‌کننده کد را از همین مخزن می‌گیرد، پیش‌نیازها و نسخهٔ مناسب Go را آماده
-می‌کند و پنل و مانیتور را نصب می‌کند. نصب خودکار پیش‌نیازها روی Debian/Ubuntu
-پشتیبانی می‌شود؛ در توزیع‌های دیگر ابتدا `git`، `curl`، `tar`، `python3` و
-`ca-certificates` را نصب کنید. ساخت اولیه ممکن است چند دقیقه طول بکشد.
+نصب‌کننده به‌طور پیش‌فرض بستهٔ آمادهٔ آخرین Release را برای Linux `amd64` یا
+`arm64` دانلود می‌کند، چک‌سام SHA-256 آن را بررسی می‌کند و هر دو فایل اجرایی را
+نصب می‌کند. این مسیر به Go نیاز ندارد. نصب خودکار پیش‌نیازها روی Debian/Ubuntu
+پشتیبانی می‌شود. در توزیع‌های دیگر ابتدا `git`، `curl`، `tar`، `python3` و
+`ca-certificates` را نصب کنید.
+
+`SOBER_VERSION` یک نسخهٔ منتشرشدهٔ مشخص را انتخاب می‌کند.
+`SOBER_INSTALL_MODE=source` ساخت از سورس را فعال می‌کند و به نسخهٔ Go مشخص‌شده
+در `go.work` یا نسخه‌ای جدیدتر نیاز دارد.
 بعد از نصب، دستور `sober-tunnel` آدرس پنل و مشخصات ورود را نشان می‌دهد.
 پنل بدون گواهی با HTTP باز می‌شود؛ پس از تنظیم گواهی معتبر می‌توانید HTTPS را فعال کنید.
 
@@ -104,6 +109,27 @@ Updates and pre-update snapshots keep the two executables together. When
 upgrading v0.1.4 or earlier, run the source installer once: that older updater
 only knew about the main binary.
 
+### Staggered tunnel refresh
+
+A paired restart schedule normally refreshes both endpoints at the same UTC
+minute. If simultaneous refresh makes recovery slower on your route, keep the
+interval and offset one endpoint with a systemd timer drop-in. Each refresh can
+still interrupt sessions on that tunnel.
+
+For example, to move one endpoint of a two-hour schedule from minute 57 to
+minute 52, edit its `backpack-restart-<name>.timer` with `sudo systemctl edit`.
+Use an empty `OnCalendar=` first to clear the original schedule.
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 00/2:52:00 UTC
+```
+
+Restart the timer unit to load the new schedule and compare both endpoints'
+next trigger times with `systemctl list-timers`. Apply this change to the timer
+unit while the tunnel service continues running.
+
 ## Validation status
 
 The Linux build, native package suite, transport end-to-end suite, JavaScript
@@ -125,8 +151,10 @@ saving; saving does not start a tunnel. Stop an instance before saving edits.
 JSON previews and pairing output contain credentials; use a private terminal.
 ## Release installer
 
-The one-line installer defaults to the published `v0.2.2` bundle, verifies
-its SHA256 checksum and installs both executables without downloading Go.
-This release currently provides the Linux amd64 archive only. `SOBER_VERSION`
-selects another published tag. Use `SOBER_INSTALL_MODE=source` to explicitly
-compile the checkout; source builds require the Go version specified in go.work.
+By default, the one-line installer downloads the latest GitHub Release bundle
+for Linux `amd64` or `arm64`, verifies its SHA-256 checksum, and installs both
+executables. This mode requires no Go toolchain.
+
+Set `SOBER_VERSION` to a published tag to select a specific release bundle.
+Set `SOBER_INSTALL_MODE=source` to build the checkout using the Go version
+specified in `go.work` or newer. `SOBER_VERSION` applies only to release mode.

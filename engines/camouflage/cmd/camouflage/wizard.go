@@ -346,7 +346,7 @@ func setupIranNode(cfg *config.AppConfig, isFirstTime bool) {
 		Help:    "Adds a virtual interface (e.g. camouflage0 @ 10.200.0.1/24) whose traffic egresses through this node. Leave off for a plain SOCKS-only node.",
 	}, &enableTun)
 	if enableTun {
-		autoName, autoAddr := nextFreeTun(cfg)
+		autoName, autoAddr := config.NextFreeTun(cfg)
 		tunName := autoName
 		survey.AskOne(&survey.Input{Message: "TUN interface name:", Default: autoName}, &tunName)
 		tunAddr := autoAddr
@@ -448,45 +448,6 @@ func validatePortInput(val interface{}) error {
 		return fmt.Errorf("%q is not a number", s)
 	}
 	return validPort(p)
-}
-
-// nextFreeTun assigns this hub's next unused TUN interface name and /24, so multiple
-// foreign nodes each get a distinct interface + subnet (camouflage0/10.200.0.1/24,
-// camouflage1/10.200.1.1/24, ...) and never collide with each other OR with the hub's
-// existing LAN/interface subnets. The .1 host is the node's gateway IP. The range is
-// hub-local only (the foreign never sees it); it is still overridable at setup.
-func nextFreeTun(cfg *config.AppConfig) (name, addr string) {
-	used := map[int]bool{}
-	for _, n := range cfg.ForeignNodes {
-		var idx int
-		if _, err := fmt.Sscanf(n.TunName, "camouflage%d", &idx); err == nil {
-			used[idx] = true
-		}
-	}
-	// Avoid overlapping any subnet already present on this host.
-	var local []*net.IPNet
-	if addrs, err := net.InterfaceAddrs(); err == nil {
-		for _, a := range addrs {
-			if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.To4() != nil {
-				local = append(local, ipnet)
-			}
-		}
-	}
-	conflicts := func(i int) bool {
-		gw := net.IPv4(10, 200, byte(i), 1)
-		for _, ln := range local {
-			if ln.Contains(gw) {
-				return true
-			}
-		}
-		return false
-	}
-	for idx := 0; idx < 250; idx++ {
-		if !used[idx] && !conflicts(idx) {
-			return fmt.Sprintf("camouflage%d", idx), fmt.Sprintf("10.200.%d.1/24", idx)
-		}
-	}
-	return "camouflage0", "10.200.0.1/24" // fallback (extremely unlikely to be reached)
 }
 
 // tunGatewayIP returns the bare gateway IP (10.200.N.1) from a TunAddr CIDR.

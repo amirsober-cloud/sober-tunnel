@@ -67,18 +67,20 @@ type MimicListener struct {
 // node's endpoints share one SOCKS port and one pool; the dialer spreads pipes
 // across them with a fluctuating mimic distribution.
 type Endpoint struct {
-	Target     string `json:"target"`                // "host:port"
-	Mimic      string `json:"mimic"`                 // "ssh" | "tls" | "smtp" | "imap"
-	ServerName string `json:"server_name,omitempty"` // TLS SNI
+	SSHRelay   *SSHRelay `json:"-"`
+	Target     string    `json:"target"`                // "host:port"
+	Mimic      string    `json:"mimic"`                 // "ssh" | "tls" | "smtp" | "imap"
+	ServerName string    `json:"server_name,omitempty"` // TLS SNI
 }
 
 // ForeignNode defines the connection parameters for upstream egress servers
 type ForeignNode struct {
-	Resume         bool   `json:"resume,omitempty"` // ordered TCP streams survive a lost physical lane (both peers must support v1)
-	Alias          string `json:"alias"`
-	TargetIP       string `json:"target_ip"`
-	TargetPort     int    `json:"target_port"`
-	LocalSocksPort int    `json:"local_socks_port"`
+	SSHRelay       *SSHRelay `json:"ssh_relay,omitempty"`
+	Resume         bool      `json:"resume,omitempty"` // ordered TCP streams survive a lost physical lane (both peers must support v1)
+	Alias          string    `json:"alias"`
+	TargetIP       string    `json:"target_ip"`
+	TargetPort     int       `json:"target_port"`
+	LocalSocksPort int       `json:"local_socks_port"`
 	// SocksBind is the address the local SOCKS5 listener binds to. Default
 	// "127.0.0.1" keeps it private to the host (the X-UI/Xray colocated case). Set
 	// it to the container's veth IP (or "0.0.0.0") when the hub runs in a container
@@ -239,6 +241,11 @@ func (c *AppConfig) Validate() error {
 			if len(n.Endpoints) == 0 {
 				return errors.New("node endpoints must not be empty")
 			}
+			if n.SSHRelay != nil {
+				if err := n.SSHRelay.Validate(); err != nil {
+					return fmt.Errorf("node %q SSH relay: %w", n.Alias, err)
+				}
+			}
 			for _, ep := range n.Endpoints {
 				host, p, err := net.SplitHostPort(ep.Target)
 				pn, pe := strconv.Atoi(p)
@@ -370,6 +377,9 @@ func parseConfig(data []byte) (*AppConfig, error) {
 				Target: net.JoinHostPort(cfg.ForeignNodes[i].TargetIP, strconv.Itoa(cfg.ForeignNodes[i].TargetPort)),
 				Mimic:  "ssh",
 			}}
+		}
+		for j := range cfg.ForeignNodes[i].Endpoints {
+			cfg.ForeignNodes[i].Endpoints[j].SSHRelay = cfg.ForeignNodes[i].SSHRelay
 		}
 		if cfg.ForeignNodes[i].MinConnections == 0 {
 			cfg.ForeignNodes[i].MinConnections = 10 // Default baseline: 10 connections

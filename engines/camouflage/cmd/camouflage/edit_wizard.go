@@ -89,6 +89,7 @@ func editIranNode(cfg *config.AppConfig, node config.ForeignNode) {
 	}
 
 	cfg.UpdateForeignNode(config.ForeignNode{
+		SSHRelay:            node.SSHRelay,
 		Alias:               node.Alias,
 		LocalSocksPort:      socks,
 		AuthToken:           tok,

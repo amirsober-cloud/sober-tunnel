@@ -3,6 +3,7 @@ package mimicmgr
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -167,4 +168,38 @@ func (m *Manager) Integration(name string) (any, error) {
 		result = append(result, map[string]any{"alias": n.Alias, "address": host, "port": n.LocalSocksPort, "legacy_outbound": out(map[string]any{"servers": []any{server}}), "modern_outbound": out(server), "routing_rule": rule, "domain_strategy": "AsIs"})
 	}
 	return result, nil
+}
+
+func (m *Manager) Settings(name string) (map[string]any, error) {
+	raw, err := m.Read(name)
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]any{"name": name, "config": raw}
+	var cfg config.AppConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil || cfg.Role != "iran" {
+		return result, nil
+	}
+	autoName, autoAddr := config.NextFreeTun(&cfg)
+	defaults := make(map[string]map[string]string, len(cfg.ForeignNodes)+1)
+	defaults[""] = networkDefaults(autoName, autoAddr, autoName)
+	for _, node := range cfg.ForeignNodes {
+		tunName := node.TunName
+		if tunName == "" {
+			tunName = autoName
+		}
+		defaults[node.Alias] = networkDefaults(autoName, autoAddr, tunName)
+	}
+	result["network_defaults"] = defaults
+	return result, nil
+}
+
+func SetupNetworkDefaults() map[string]string {
+	name, addr := config.NextFreeTun(&config.AppConfig{})
+	return networkDefaults(name, addr, name)
+}
+
+func networkDefaults(name, addr, tunName string) map[string]string {
+	iface, _ := config.DetectLANInterface(tunName)
+	return map[string]string{"tun-name": name, "tun-addr": addr, "gateway-iface": iface}
 }

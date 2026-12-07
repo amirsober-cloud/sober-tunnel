@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/config"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -50,7 +51,7 @@ func enableGateway(tunName, gwIface string, lanSubnets []string) (*gatewayState,
 	}
 
 	if gwIface == "" {
-		gwIface, err = detectLANIface(tunName)
+		gwIface, err = config.DetectLANInterface(tunName)
 		if err != nil {
 			return nil, fmt.Errorf("gateway: could not auto-detect LAN interface: %w", err)
 		}
@@ -173,27 +174,6 @@ func ensureIPForward(path string) (changed, on bool) {
 func mustRead(path string) []byte {
 	b, _ := os.ReadFile(path)
 	return b
-}
-
-// detectLANIface picks the primary non-loopback, non-TUN interface that is up
-// (usually "eth0" inside a container).
-func detectLANIface(tunName string) (string, error) {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return "", err
-	}
-	for _, ifi := range ifaces {
-		if ifi.Flags&net.FlagLoopback != 0 || ifi.Flags&net.FlagUp == 0 {
-			continue
-		}
-		if ifi.Name == tunName || strings.HasPrefix(ifi.Name, "camouflage") {
-			continue
-		}
-		if addrs, _ := ifi.Addrs(); len(addrs) > 0 {
-			return ifi.Name, nil
-		}
-	}
-	return "", fmt.Errorf("no eligible LAN interface found")
 }
 
 // tunIndex parses the trailing number from "camouflageN" (0 on failure).

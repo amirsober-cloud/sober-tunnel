@@ -17,6 +17,20 @@ foreign IP, protocol ports, persona and authentication key. Save and start the
 hub, then run Probe and Full connection test. Speed tests open their own tunnel
 connection; they are not a measurement of x-ui client throughput.
 
+### Optional SSH relay for an Iran hub
+
+In **Setup Iran hub**, **Add foreign node**, or **Edit foreign node**, enter the
+SSH relay address, username, verified SHA256 host-key fingerprint, and the
+absolute path to its private key on the hub under **Advanced**. Provision a
+dedicated relay key whose forwarding permissions are limited to the approved
+foreign endpoint addresses and ports. The hub needs an unencrypted private key
+that the Camouflage service can read. The panel stores the path to the key.
+
+The relay must reach the foreign endpoints. Keep their real destination
+addresses, ports, and mimic settings. The hub opens each Camouflage lane
+through the configured relay, and **Probe** and **Speedtest** use the same path.
+Clear **SSH relay address** to return the node to direct connections.
+
 In the hub's **Connect x-ui / 3x-ui** section, generate settings and choose the
 foreign node. The exporter uses its saved SOCKS port and emits valid JSON for
 one of two schemas: `settings.servers[]` (the 3x-ui schema) or the current Xray

@@ -19,7 +19,7 @@ const choices = {
 
 export function mimicView(ctx) {
   let closed=false, current='', node='', catalog={}, poll=null, busy=false, job=null;
-  let savedConfig=null, selectedAlias="";
+  let savedConfig=null, networkDefaults={}, selectedAlias="", networkDefaultsRequest=0;
   let trafficTimer=null, trafficPrevious=null, trafficSamples=[];
   const host=$('#view');
   ctx.setTeardown(()=>{closed=true; clearTimeout(poll); clearTimeout(trafficTimer);});
@@ -66,7 +66,7 @@ export function mimicView(ctx) {
     }
   }
   function values(container) {
-    const flags={};get(container).querySelectorAll('[data-flag]').forEach(el=>{if(el.value!=='' && (el.dataset.original===undefined || el.value!==el.dataset.original || el.dataset.flag==='alias'))flags[el.dataset.flag]=el.value;});return flags;
+    const flags={};get(container).querySelectorAll('[data-flag]').forEach(el=>{if((el.value!=='' || el.dataset.flag==='ssh-relay-address'&&el.dataset.original) && (el.dataset.original===undefined || el.value!==el.dataset.original || el.dataset.flag==='alias'))flags[el.dataset.flag]=el.value;});return flags;
   }
   function importPairing() {
  const command=get('mimic-operation').value;
@@ -83,18 +83,41 @@ export function mimicView(ctx) {
  }catch(e){message(e.message);}
 }
 get('mimic-form').addEventListener('change',event=>{if(event.target.dataset.flag==='token')importPairing();});
+function showNetworkDefaults(defaults) {
+ const placeholders={'tun-name':'Auto-allocate on server','tun-addr':'Auto-allocate on server','gateway-iface':'Auto-detect LAN interface','gateway-lan':'All transit subnets'};
+ for(const input of get('mimic-form').querySelectorAll('input[data-flag]')){
+  const flag=input.dataset.flag;
+  if(Object.hasOwn(placeholders,flag))
+   input.placeholder=defaults[flag]?defaults[flag]+' (auto)':placeholders[flag];
+ }
+}
 function operation(command) {
+ const request=++networkDefaultsRequest;
  get('mimic-operation').value=command;form(command,'mimic-fields','mimic-advanced');
  if(savedConfig && ['edit-node','edit-foreign'].includes(command)){
- const flags=savedFlags(savedConfig,selectedAlias);
- for(const input of get('mimic-form').querySelectorAll('[data-flag]')){
-  if(Object.hasOwn(flags,input.dataset.flag))input.value=flags[input.dataset.flag];
-  input.dataset.original=input.value;
+  const flags=savedFlags(savedConfig,selectedAlias);
+  for(const input of get('mimic-form').querySelectorAll('[data-flag]')){
+   if(Object.hasOwn(flags,input.dataset.flag))input.value=flags[input.dataset.flag];
+   input.dataset.original=input.value;
+  }
  }
+ if(command==='edit-node'){
+  showNetworkDefaults(networkDefaults[selectedAlias]||{});
+ }else if(['setup-iran','add-node'].includes(command)){
+  for(const flag of ['tun','dns','gateway','resume']){
+   const input=get('mimic-form').querySelector('[data-flag="'+flag+'"]');
+   if(input){input.value='false';input.dataset.original='false';}
+  }
+  showNetworkDefaults(command==='add-node'?networkDefaults['']||{}:{});
+  if(command==='setup-iran'){
+   api.mimicNetworkDefaults(node).then(defaults=>{
+    if(!closed&&request===networkDefaultsRequest)showNetworkDefaults(defaults);
+   }).catch(()=>{});
+  }
  }
 }
   function fresh() {
-    savedConfig=null;selectedAlias='';get('mimic-edit-node-label').hidden=true;clearTimeout(trafficTimer);trafficPrevious=null;trafficSamples=[];clearTimeout(poll);job=null;current='';get('mimic-name').value='';get('mimic-name').readOnly=false;
+    savedConfig=null;networkDefaults={};selectedAlias='';get('mimic-edit-node-label').hidden=true;clearTimeout(trafficTimer);trafficPrevious=null;trafficSamples=[];clearTimeout(poll);job=null;current='';get('mimic-name').value='';get('mimic-name').readOnly=false;
     get('mimic-heading').textContent='New tunnel';get('mimic-config').value='';get('mimic-job').textContent='';get('mimic-test-output').textContent='';get('mimic-xui-output').textContent='';xui=[];xuiNode.replaceChildren();output('');message('');operation('setup-foreign');
   }
   async function select(instance) {
@@ -102,7 +125,7 @@ function operation(command) {
     clearTimeout(poll);job=null;current=result.name;get('mimic-name').value=current;get('mimic-name').readOnly=true;
     get('mimic-heading').textContent=current;get('mimic-config').value=JSON.stringify(result.config,null,2);
     clearTimeout(trafficTimer); trafficPrevious=null; trafficSamples=[]; pollTraffic(current,node);
-    savedConfig=result.config;selectedAlias=result.config.foreign_nodes?.[0]?.alias||'';
+    savedConfig=result.config;networkDefaults=result.network_defaults||{};selectedAlias=result.config.foreign_nodes?.[0]?.alias||'';
     get('mimic-edit-node-label').hidden=result.config.role!=='iran';
     get('mimic-edit-node').innerHTML=(result.config.foreign_nodes||[]).map(n=>`<option value="${esc(n.alias)}">${esc(n.alias)}</option>`).join('');
     operation(result.config.role==='foreign'?'edit-foreign':'edit-node');

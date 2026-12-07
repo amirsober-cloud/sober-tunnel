@@ -327,6 +327,14 @@ func cmdEditNode(args []string) {
 	tlsServerName := fs.String("tls-servername", firstEndpointSNI(*node), "TLS SNI (the foreign's domain, for a real cert)")
 	socksPort := fs.Int("socks-port", node.LocalSocksPort, "local SOCKS5 bind port")
 	resume := fs.Bool("resume", node.Resume, "preserve TCP streams across a failed lane; requires an upgraded foreign core")
+	var currentRelay config.SSHRelay
+	if node.SSHRelay != nil {
+		currentRelay = *node.SSHRelay
+	}
+	relayAddress := fs.String("ssh-relay-address", currentRelay.Address, "SSH relay host:port (empty uses direct connections)")
+	relayUser := fs.String("ssh-relay-user", currentRelay.User, "SSH relay username")
+	relayHostKey := fs.String("ssh-relay-host-key", currentRelay.HostKey, "SSH relay host key fingerprint (SHA256:...)")
+	relayIdentity := fs.String("ssh-relay-identity", currentRelay.IdentityFile, "absolute path to the SSH relay private key on the Iran hub")
 	socksBind := fs.String("socks-bind", node.SocksBind, "SOCKS5 bind address (container veth IP / 0.0.0.0 for LAN clients; trusted networks only)")
 	minC := fs.Int("min", node.MinConnections, "min warm-up connections")
 	maxC := fs.Int("max", node.MaxConnections, "max connections")
@@ -355,7 +363,7 @@ func cmdEditNode(args []string) {
 	tName, tAddr := *tunName, *tunAddr
 	if tunEnabled {
 		if tName == "" || tAddr == "" {
-			autoName, autoAddr := nextFreeTun(cfg)
+			autoName, autoAddr := config.NextFreeTun(cfg)
 			if tName == "" {
 				tName = autoName
 			}
@@ -404,7 +412,13 @@ func cmdEditNode(args []string) {
 		fail("--token: %v", err)
 	}
 
+	relay, err := sshRelayConfig(*relayAddress, *relayUser, *relayHostKey, *relayIdentity)
+	if err != nil {
+		fail("SSH relay: %v", err)
+	}
+
 	cfg.UpdateForeignNode(config.ForeignNode{
+		SSHRelay:            relay,
 		Resume:              *resume,
 		Alias:               alias,
 		LocalSocksPort:      *socksPort,

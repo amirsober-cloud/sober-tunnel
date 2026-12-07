@@ -189,6 +189,30 @@
                           "help":  "local SOCKS5 bind port"
                       },
                       {
+                          "name":  "ssh-relay-address",
+                          "type":  "string",
+                          "default":  "",
+                          "help":  "SSH relay host:port (empty uses direct connections)"
+                      },
+                      {
+                          "name":  "ssh-relay-user",
+                          "type":  "string",
+                          "default":  "",
+                          "help":  "SSH relay username"
+                      },
+                      {
+                          "name":  "ssh-relay-host-key",
+                          "type":  "string",
+                          "default":  "",
+                          "help":  "SSH relay host key fingerprint (SHA256:...)"
+                      },
+                      {
+                          "name":  "ssh-relay-identity",
+                          "type":  "string",
+                          "default":  "",
+                          "help":  "absolute path to the SSH relay private key on the Iran hub"
+                      },
+                      {
                           "name":  "socks-bind",
                           "type":  "string",
                           "default":  "",
@@ -611,6 +635,30 @@
                          "help":  "local SOCKS5 bind port"
                      },
                      {
+                         "name":  "ssh-relay-address",
+                         "type":  "string",
+                         "default":  "",
+                         "help":  "SSH relay host:port (empty uses direct connections)"
+                     },
+                     {
+                         "name":  "ssh-relay-user",
+                         "type":  "string",
+                         "default":  "",
+                         "help":  "SSH relay username"
+                     },
+                     {
+                         "name":  "ssh-relay-host-key",
+                         "type":  "string",
+                         "default":  "",
+                         "help":  "SSH relay host key fingerprint (SHA256:...)"
+                     },
+                     {
+                         "name":  "ssh-relay-identity",
+                         "type":  "string",
+                         "default":  "",
+                         "help":  "absolute path to the SSH relay private key on the Iran hub"
+                     },
+                     {
                          "name":  "socks-bind",
                          "type":  "string",
                          "default":  "127.0.0.1",
@@ -881,6 +929,30 @@
                            "type":  "int",
                            "default":  "0",
                            "help":  "local SOCKS5 bind port"
+                       },
+                       {
+                           "name":  "ssh-relay-address",
+                           "type":  "string",
+                           "default":  "",
+                           "help":  "SSH relay host:port (empty uses direct connections)"
+                       },
+                       {
+                           "name":  "ssh-relay-user",
+                           "type":  "string",
+                           "default":  "",
+                           "help":  "SSH relay username"
+                       },
+                       {
+                           "name":  "ssh-relay-host-key",
+                           "type":  "string",
+                           "default":  "",
+                           "help":  "SSH relay host key fingerprint (SHA256:...)"
+                       },
+                       {
+                           "name":  "ssh-relay-identity",
+                           "type":  "string",
+                           "default":  "",
+                           "help":  "absolute path to the SSH relay private key on the Iran hub"
                        },
                        {
                            "name":  "socks-bind",

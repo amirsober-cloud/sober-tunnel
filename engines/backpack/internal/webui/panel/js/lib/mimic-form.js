@@ -5,7 +5,14 @@ export function savedFlags(config, alias) {
  const keys={'resume':'resume','alias':'alias','persona':'persona','domain':'domain','acme-email':'acme_email','decoy-style':'decoy_style','decoy-port':'decoy_port','http-decoy-port':'http_decoy_port','egress-mode':'egress_ip_mode','egress-bind-ip':'egress_bind_ip','token':'auth_token','target-ip':'target_ip','socks-port':'local_socks_port','socks-bind':'socks_bind','min':'min_connections','max':'max_connections','bw':'bandwidth_limit_mbps','jitter':'bandwidth_jitter_mbps','tun':'tun_enabled','tun-name':'tun_name','tun-addr':'tun_addr','dns':'dns_enabled','gateway':'gateway_enabled','gateway-iface':'gateway_iface'};
  const result={};
  for(const [flag,key] of Object.entries(keys))if(source[key]!==undefined)result[flag]=String(source[key]);
- for(const flag of ['tun','dns','gateway','resume'])if(!foreign)result[flag]=String(Boolean(source[keys[flag]]));
+ for(const flag of ['tun','dns','gateway','resume'])if(!foreign)result[flag]=String(Boolean(source[keys[flag]]||(flag==="tun"&&source.gateway_enabled)));
+ if(!foreign && source.ssh_relay){
+  const relay=source.ssh_relay;
+  result['ssh-relay-address']=relay.address;
+  result['ssh-relay-user']=relay.user;
+  result['ssh-relay-host-key']=relay.host_key;
+  result['ssh-relay-identity']=relay.identity_file;
+ }
  if(!foreign)result['gateway-lan']=(node.gateway_lan||[]).join(',');
  const endpoints=foreign?(config.mimics||[]):(node.endpoints?.length?node.endpoints:[{mimic:'ssh',target:`${node.target_ip}:${node.target_port}`}]);
  result.mimics=[...new Set(endpoints.map(e=>e.type||e.mimic))].join(',');

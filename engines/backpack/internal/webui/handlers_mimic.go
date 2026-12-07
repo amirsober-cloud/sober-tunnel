@@ -21,6 +21,10 @@ func (s *server) handleMimic(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, mimicmgr.ToolOptions())
 			return
 		}
+		if r.URL.Query().Get("network-defaults") == "1" {
+			writeJSON(w, mimicmgr.SetupNetworkDefaults())
+			return
+		}
 		name := r.URL.Query().Get("name")
 		if name == "" {
 			items, err := camouflage.List(r.Context())
@@ -53,12 +57,12 @@ func (s *server) handleMimic(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]string{"logs": logs})
 			return
 		}
-		cfg, err := camouflage.Read(name)
+		settings, err := camouflage.Settings(name)
 		if err != nil {
 			http.Error(w, "instance not found", 404)
 			return
 		}
-		writeJSON(w, map[string]any{"name": name, "config": cfg})
+		writeJSON(w, settings)
 	case http.MethodPost:
 		var req mimicmgr.ToolRequest
 		if err := decodeJSON(w, r, &req); err != nil {
@@ -118,6 +122,9 @@ func (s *server) handleRemoteMimic(w http.ResponseWriter, r *http.Request, remot
 		}
 		req.Name = r.URL.Query().Get("name")
 		req.Action = "list"
+		if r.URL.Query().Get("network-defaults") == "1" {
+			req.Action = "network-defaults"
+		}
 		if req.Name != "" {
 			req.Action = "read"
 			if r.URL.Query().Get("traffic") == "1" {
@@ -141,7 +148,7 @@ func (s *server) handleRemoteMimic(w http.ResponseWriter, r *http.Request, remot
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	if req.Action != "list" {
+	if req.Action != "list" && req.Action != "network-defaults" {
 		if err := mimicmgr.CheckName(req.Name); err != nil {
 			http.Error(w, "invalid instance name", 400)
 			return

@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.4.12"]
+    tags: ["v0.4.13"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.4.12
+        default: v0.4.13
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Fixes the Camouflage traffic chart on local and linked servers. Clarifies that transport fallback keeps the tunnel in Reverse mode and that QUIC requires UDP reachability. Signed Linux amd64 and arm64 packages are included."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Adds an optional SSH relay for Camouflage Iran nodes. Relay fields are blank by default. The Iran form shows host-derived TUN and gateway defaults. Signed Linux amd64 and arm64 packages are included."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

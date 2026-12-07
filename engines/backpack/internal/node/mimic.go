@@ -72,12 +72,14 @@ func executeMimic(req Request) Response {
 			return failf("%v", err)
 		}
 		return okBody(data)
+	case "network-defaults":
+		return okBody(mimicmgr.SetupNetworkDefaults())
 	case "read":
-		cfg, err := m.Read(r.Name)
+		settings, err := m.Settings(r.Name)
 		if err != nil {
 			return failf("%v", err)
 		}
-		return okBody(map[string]any{"name": r.Name, "config": cfg})
+		return okBody(settings)
 	case "logs":
 		logs, err := m.Logs(ctx, r.Name)
 		if err != nil {

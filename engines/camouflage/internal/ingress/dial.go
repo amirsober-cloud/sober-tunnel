@@ -48,7 +48,16 @@ func DialEndpoint(ep config.Endpoint, token string, cfg *yamux.Config) (*yamux.S
 }
 func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, cfg *yamux.Config) (*yamux.Session, error) {
 	dialer := net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", ep.Target)
+	var conn net.Conn
+	var err error
+	if ep.SSHRelay != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		conn, err = dialSSHRelay(ctx, dialer, *ep.SSHRelay, ep.Target)
+	} else {
+		conn, err = dialer.DialContext(ctx, "tcp", ep.Target)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +75,10 @@ func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, 
 	}
 	if err := verifySession(session, 5*time.Second); err != nil {
 		return nil, fmt.Errorf("%s mimic data round-trip failed: %w", ep.Mimic, err)
+	}
+	if err := ctx.Err(); err != nil {
+		session.Close()
+		return nil, err
 	}
 	return session, nil
 }

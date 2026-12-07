@@ -32,3 +32,11 @@ assert.deepEqual(requests, [
   '/panel-prefix/api/mimic?node=remote%20%26%20peer&traffic=1&name=remote-instance',
 ]);
 console.log('Camouflage traffic uses the panel prefix for local and remote instances');
+
+const viaRelay=savedFlags({role:'iran',foreign_nodes:[{alias:'relay',ssh_relay:{
+  address:'192.0.2.10:2022',user:'forwarder',host_key:'SHA256:fixture',identity_file:'/etc/sober-tunnel/relay.key'
+}}]},'relay');
+assert.equal(viaRelay['ssh-relay-address'],'192.0.2.10:2022');
+assert.equal(viaRelay['ssh-relay-user'],'forwarder');
+assert.equal(viaRelay['ssh-relay-host-key'],'SHA256:fixture');
+assert.equal(viaRelay['ssh-relay-identity'],'/etc/sober-tunnel/relay.key');

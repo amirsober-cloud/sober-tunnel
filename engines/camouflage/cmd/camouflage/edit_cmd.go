@@ -229,9 +229,10 @@ func cmdEditForeign(args []string) {
 		}
 	case setFlags["persona"]:
 		name := *personaFlag
-		if name == "auto" || name == "" {
-			name = persona.Auto(newToken)
-		} else if !persona.Known(name) {
+		if name == "" {
+			name = "auto"
+		}
+		if name != "auto" && !persona.Known(name) {
 			fail("--persona must be auto|%s", strings.Join(persona.Names(), "|"))
 		}
 		if types, err = persona.Resolve(name, newToken); err != nil {

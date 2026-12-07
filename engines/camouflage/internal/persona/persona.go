@@ -78,6 +78,9 @@ func Auto(seed string) string {
 // then Core (in definition order), then a deterministic seeded fill from Pool up to
 // Size. The result always has Size+1 entries (ssh + Size) and is coherent.
 func Resolve(name, seed string) ([]string, error) {
+	if name == "auto" {
+		name = Auto(seed)
+	}
 	p, ok := Registry[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown persona %q (want one of %v)", name, order)

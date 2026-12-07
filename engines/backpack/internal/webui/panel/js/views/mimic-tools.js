@@ -53,13 +53,17 @@ export function mimicView(ctx) {
     let input; const id='flag-'+f.name;
     if(f.type==='bool')input=`<select data-flag="${esc(f.name)}" id="${id}"><option value="">Keep native default / current value</option><option value="true">Enabled</option><option value="false">Disabled</option></select>`;
     else if(choices[f.name])input=`<select data-flag="${esc(f.name)}" id="${id}"><option value="">Native default / current value</option>${choices[f.name].map(v=>`<option>${esc(v)}</option>`).join('')}</select>`;
-    else input=`<input data-flag="${esc(f.name)}" id="${id}" type="${f.type==='int'?'number':'text'}" autocomplete="off" placeholder="${esc(f.default||'Native default / current value')}">`;
+    else input=`<input data-flag="${esc(f.name)}" id="${id}" type="${f.type==='int'?'number':'text'}" autocomplete="off" placeholder="${esc(f.default||(f.name==='imaps-port'?'993':'Native default / current value'))}">`;
     return `<label>${esc(f.name.replaceAll('-',' '))}${input}<small>${esc(f.help)}</small></label>`;
   }
   function form(command,target,advanced) {
     const flags=(catalog[command]||[]).map(f=>f.name==='token'&&['setup-iran','add-node'].includes(command)?{...f,help:'Paste the full Pairing token from the foreign server to import its IP, protocols and ports automatically.'}:f);
     get(target).innerHTML=flags.filter(f=>!advanced||common.has(f.name)).map(field).join('');
     if(advanced)get(advanced).innerHTML=flags.filter(f=>!common.has(f.name)).map(field).join('');
+    if(command==='setup-foreign'){
+      const persona=get(target).querySelector('[data-flag="persona"]');
+      if(persona)persona.value='auto';
+    }
   }
   function values(container) {
     const flags={};get(container).querySelectorAll('[data-flag]').forEach(el=>{if(el.value!=='' && (el.dataset.original===undefined || el.value!==el.dataset.original || el.dataset.flag==='alias'))flags[el.dataset.flag]=el.value;});return flags;

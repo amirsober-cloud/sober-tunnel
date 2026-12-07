@@ -80,9 +80,6 @@ func setupForeignNode(cfg *config.AppConfig) {
 		mimics = promptMimics()
 	} else {
 		chosenPersona = strings.Fields(personaChoice)[0] // "auto"/"cpanel"/...
-		if chosenPersona == "auto" {
-			chosenPersona = persona.Auto(token)
-		}
 		var err error
 		if mimics, err = persona.Resolve(chosenPersona, token); err != nil {
 			color.Red("[x] persona %q: %v — falling back to a manual selection.", chosenPersona, err)

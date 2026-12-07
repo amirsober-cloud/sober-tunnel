@@ -147,9 +147,10 @@ func cmdSetupForeign(args []string) {
 		}
 	} else {
 		chosenPersona = *personaFlag
-		if chosenPersona == "auto" || chosenPersona == "" {
-			chosenPersona = persona.Auto(tok)
-		} else if !persona.Known(chosenPersona) {
+		if chosenPersona == "" {
+			chosenPersona = "auto"
+		}
+		if chosenPersona != "auto" && !persona.Known(chosenPersona) {
 			fail("--persona must be auto|%s", strings.Join(persona.Names(), "|"))
 		}
 		var err error

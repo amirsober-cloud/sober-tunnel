@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.4.13"]
+    tags: ["v0.4.14"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.4.13
+        default: v0.4.14
         type: string
 
       validation_run:

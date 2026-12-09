@@ -90,9 +90,10 @@ const (
 // same egress over the identical masked TCP transport; they differ only in which
 // logical streams (TCP CONNECT vs UDP ASSOCIATE) ride them.
 type nodePools struct {
-	resume bool
-	tcp    *NodePool
-	udp    *NodePool
+	resume           bool
+	resumeCapability resumestream.Capability
+	tcp              *NodePool
+	udp              *NodePool
 }
 
 // HubManager oversees all active foreign node pools in the Iran Hub.
@@ -159,7 +160,7 @@ func (hm *HubManager) GetStreamTCP(nodeAlias string) (net.Conn, error) {
 		return nil, err
 	}
 	if np.resume {
-		return resumestream.Dial(np.tcp.getStreamLeastLoaded)
+		return np.resumeCapability.Dial(np.tcp.getStreamLeastLoaded)
 	}
 	return np.tcp.getStreamLeastLoaded()
 }

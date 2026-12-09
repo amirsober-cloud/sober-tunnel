@@ -34,9 +34,11 @@ preserve byte order and suppress duplicate bytes. The foreign backend connection
 is opened once. Unknown or expired stream IDs fail; they never recreate a
 backend connection and replay the request. TCP half-close is preserved.
 
-Each direction has a 128 KiB payload window, with 32 KiB maximum data frames.
-The foreign registry holds at most 256 streams per configured authentication
-identity (up to 64 MiB of payload buffering, plus allocation/protocol overhead).
+Each direction uses a 512 KiB payload window when both peers support it and the
+egress has an extended slot available. Older peers and excess streams use
+128 KiB. Data frames remain capped at 32 KiB. The egress allows up to 256
+streams per authentication identity, including up to 64 extended streams
+(112 MiB of queued payload overall, plus allocation and protocol overhead).
 Disconnected state expires after 60 seconds. It cannot survive a process restart,
 a closed destination connection or an outage longer than the grace period.
 The window bounds memory and can limit single-flow throughput on high-RTT paths;

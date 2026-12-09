@@ -15,7 +15,13 @@ import (
 )
 
 const Type byte = 7
+const CapabilityType byte = 8
 const window = 128 << 10
+const largeWindow = 512 << 10
+const maxStreams = 256
+const maxLargeStreams = 64
+const legacyVersion byte = 1
+const largeVersion byte = 2
 const frameMax = 32 << 10
 const grace = 60 * time.Second
 const (
@@ -27,6 +33,7 @@ const (
 
 type OpenFunc func() (net.Conn, error)
 type Conn struct {
+	window                      int
 	finDelivered                bool
 	mu                          sync.Mutex
 	writeMu                     sync.Mutex
@@ -45,7 +52,9 @@ type Conn struct {
 	onClose                     func()
 }
 
-func newConn() *Conn    { return &Conn{changed: make(chan struct{}), done: make(chan struct{})} }
+func newConn() *Conn {
+	return &Conn{window: window, changed: make(chan struct{}), done: make(chan struct{})}
+}
 func (c *Conn) notify() { close(c.changed); c.changed = make(chan struct{}) }
 func wait(ch <-chan struct{}, deadline time.Time) error {
 	if deadline.IsZero() {
@@ -97,10 +106,10 @@ func (c *Conn) Write(p []byte) (int, error) {
 			c.mu.Unlock()
 			return total, net.ErrClosed
 		}
-		if len(c.tx) < window {
+		if len(c.tx) < c.window {
 			n := len(p)
-			if n > window-len(c.tx) {
-				n = window - len(c.tx)
+			if n > c.window-len(c.tx) {
+				n = c.window - len(c.tx)
 			}
 			c.tx = append(c.tx, p[:n]...)
 			c.end += uint64(n)
@@ -335,7 +344,7 @@ func (c *Conn) readWire(wire net.Conn) {
 				continue
 			}
 			payload = payload[int(skip):]
-			for len(c.rx)+len(payload) > window && !c.closed && c.wire == wire {
+			for len(c.rx)+len(payload) > c.window && !c.closed && c.wire == wire {
 				ch := c.changed
 				c.mu.Unlock()
 				<-ch
@@ -424,7 +433,10 @@ func (c *Conn) handshake(wire net.Conn, fresh bool) error {
 	_ = wire.SetDeadline(time.Now().Add(8 * time.Second))
 	var request [27]byte
 	request[0] = Type
-	request[1] = 1
+	request[1] = legacyVersion
+	if c.window == largeWindow {
+		request[1] = largeVersion
+	}
 	if fresh {
 		request[2] = 1
 	}
@@ -439,14 +451,24 @@ func (c *Conn) handshake(wire net.Conn, fresh bool) error {
 	if _, err := io.ReadFull(wire, response[:]); err != nil {
 		return err
 	}
-	if response[0] != 1 {
+	if fresh && response[0] == legacyVersion {
+		c.window = window
+	}
+	if response[0] != request[1] && !(fresh && response[0] == legacyVersion) {
 		return errors.New("resume: peer rejected stream (upgrade both ends or state expired)")
 	}
 	_ = wire.SetDeadline(time.Time{})
 	return c.attach(wire, binary.BigEndian.Uint64(response[1:]))
 }
 func Dial(opener OpenFunc) (net.Conn, error) {
+	return dial(opener, false)
+}
+
+func dial(opener OpenFunc, extended bool) (net.Conn, error) {
 	c := newConn()
+	if extended {
+		c.window = largeWindow
+	}
 	if _, err := rand.Read(c.id[:]); err != nil {
 		return nil, err
 	}
@@ -486,10 +508,11 @@ func (c *Conn) reconnect() {
 }
 
 // Registry must be scoped to one authenticated peer identity by its caller.
-// New connections are capped at 256: at most 64 MiB of payload buffers.
+// Up to 64 of 256 streams use the extended window, limiting queued payload to 112 MiB.
 type Registry struct {
-	mu      sync.Mutex
-	streams map[[16]byte]*Conn
+	mu           sync.Mutex
+	streams      map[[16]byte]*Conn
+	largeStreams int
 }
 
 func NewRegistry() *Registry { return &Registry{streams: map[[16]byte]*Conn{}} }
@@ -499,7 +522,7 @@ func (r *Registry) Accept(wire net.Conn, serve func(net.Conn)) error {
 	if _, err := io.ReadFull(wire, h[:]); err != nil {
 		return err
 	}
-	if h[0] != 1 || h[1] > 1 {
+	if (h[0] != legacyVersion && h[0] != largeVersion) || h[1] > 1 {
 		return errors.New("unsupported resume header")
 	}
 	fresh := h[1] == 1
@@ -509,18 +532,25 @@ func (r *Registry) Accept(wire net.Conn, serve func(net.Conn)) error {
 	r.mu.Lock()
 	c := r.streams[id]
 	if fresh {
-		if c != nil || len(r.streams) >= 256 {
+		if c != nil || len(r.streams) >= maxStreams {
 			r.mu.Unlock()
 			_ = writeAll(wire, make([]byte, 9))
 			return errors.New("resume capacity or duplicate id")
 		}
 		c = newConn()
 		c.id = id
+		if h[0] == largeVersion && r.largeStreams < maxLargeStreams {
+			c.window = largeWindow
+			r.largeStreams++
+		}
 		r.streams[id] = c
 		c.onClose = func() {
 			r.mu.Lock()
 			if r.streams[id] == c {
 				delete(r.streams, id)
+				if c.window == largeWindow {
+					r.largeStreams--
+				}
 			}
 			r.mu.Unlock()
 		}
@@ -532,7 +562,11 @@ func (r *Registry) Accept(wire net.Conn, serve func(net.Conn)) error {
 	}
 	c.mu.Lock()
 	rx := c.received - uint64(len(c.rx))
-	valid := !c.closed && ack >= c.base && ack <= c.end
+	version := legacyVersion
+	if c.window == largeWindow {
+		version = largeVersion
+	}
+	valid := !c.closed && ack >= c.base && ack <= c.end && (fresh || h[0] == version)
 	c.mu.Unlock()
 	if !valid {
 		if fresh {
@@ -541,7 +575,7 @@ func (r *Registry) Accept(wire net.Conn, serve func(net.Conn)) error {
 		return errors.New("invalid resume offset")
 	}
 	var response [9]byte
-	response[0] = 1
+	response[0] = version
 	binary.BigEndian.PutUint64(response[1:], rx)
 	if err := writeAll(wire, response[:]); err != nil {
 		if fresh {

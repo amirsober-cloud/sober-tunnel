@@ -358,6 +358,11 @@ func handleLogicalStreamScoped(stream net.Conn, registry *resumestream.Registry)
 		return
 	}
 	switch streamType {
+	case resumestream.CapabilityType:
+		if registry != nil {
+			resumestream.ReplyCapability(stream)
+		}
+		return
 	case resumestream.Type:
 		if registry != nil {
 			handedOff = registry.Accept(stream, handleLogicalStream) == nil

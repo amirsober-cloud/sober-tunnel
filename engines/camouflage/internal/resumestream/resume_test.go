@@ -11,6 +11,10 @@ import (
 )
 
 func testOpener(registry *Registry, serve func(net.Conn)) (OpenFunc, func()) {
+	return testOpenerWithCapability(registry, serve, false)
+}
+
+func testOpenerWithCapability(registry *Registry, serve func(net.Conn), capable bool) (OpenFunc, func()) {
 	var mu sync.Mutex
 	var wires []net.Conn
 	return func() (net.Conn, error) {
@@ -21,6 +25,11 @@ func testOpener(registry *Registry, serve func(net.Conn)) (OpenFunc, func()) {
 			go func() {
 				var kind [1]byte
 				if _, err := io.ReadFull(b, kind[:]); err != nil {
+					b.Close()
+					return
+				}
+				if kind[0] == CapabilityType && capable {
+					ReplyCapability(b)
 					b.Close()
 					return
 				}
@@ -40,6 +49,95 @@ func testOpener(registry *Registry, serve func(net.Conn)) (OpenFunc, func()) {
 				wires[len(wires)-1].Close()
 			}
 		}
+}
+
+func TestNegotiatedWindowRecoversWithoutReopeningBackend(t *testing.T) {
+	registry := NewRegistry()
+	var opens atomic.Int32
+	opener, drop := testOpenerWithCapability(registry, func(c net.Conn) {
+		opens.Add(1)
+		_, _ = io.Copy(c, c)
+	}, true)
+	var capability Capability
+	conn, err := capability.Dial(opener)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if conn.(*Conn).window != largeWindow {
+		t.Fatal("extended window was not negotiated")
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	payload := bytes.Repeat([]byte("large resume window"), 65536)
+	done := make(chan error, 1)
+	go func() { _, err := conn.Write(payload); done <- err }()
+	got := make([]byte, len(payload))
+	if _, err := io.ReadFull(conn, got[:window]); err != nil {
+		t.Fatal(err)
+	}
+	drop()
+	if _, err := io.ReadFull(conn, got[window:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || !bytes.Equal(got, payload) || opens.Load() != 1 {
+		t.Fatalf("recovered transfer failed: write=%v, backend opens=%d", err, opens.Load())
+	}
+}
+
+func TestCapabilityFallsBackToLegacyWindow(t *testing.T) {
+	for _, name := range []string{"old peer", "extended slots full"} {
+		t.Run(name, func(t *testing.T) {
+			registry := NewRegistry()
+			capable := name != "old peer"
+			if capable {
+				registry.largeStreams = maxLargeStreams
+			}
+			opener, _ := testOpenerWithCapability(registry, func(c net.Conn) {
+				_, _ = io.Copy(c, c)
+			}, capable)
+			var capability Capability
+			conn, err := capability.Dial(opener)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if conn.(*Conn).window != window {
+				t.Fatal("expected the legacy window")
+			}
+			_ = conn.SetDeadline(time.Now().Add(time.Second))
+			if _, err := conn.Write([]byte("ok")); err != nil {
+				t.Fatal(err)
+			}
+			got := make([]byte, 2)
+			if _, err := io.ReadFull(conn, got); err != nil || string(got) != "ok" {
+				t.Fatalf("legacy transfer failed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestExtendedWindowCanSendMoreBeforeAcknowledgement(t *testing.T) {
+	for _, capable := range []bool{false, true} {
+		registry := NewRegistry()
+		stop := make(chan struct{})
+		opener, _ := testOpenerWithCapability(registry, func(net.Conn) { <-stop }, capable)
+		var capability Capability
+		conn, err := capability.Dial(opener)
+		if err != nil {
+			close(stop)
+			t.Fatal(err)
+		}
+		_ = conn.SetWriteDeadline(time.Now().Add(50 * time.Millisecond))
+		n, err := conn.Write(make([]byte, 2*window))
+		conn.Close()
+		close(stop)
+		if capable && (n != 2*window || err != nil) {
+			t.Fatalf("extended sender stalled before reaching its window: %d bytes, %v", n, err)
+		}
+		if !capable && (n != window || err == nil) {
+			t.Fatalf("legacy sender exceeded its credit: %d bytes, %v", n, err)
+		}
+	}
 }
 func TestResumePreservesBytesAfterPhysicalDrop(t *testing.T) {
 	registry := NewRegistry()

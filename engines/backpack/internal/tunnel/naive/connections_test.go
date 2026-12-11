@@ -2,6 +2,7 @@ package naive
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -32,9 +33,13 @@ func TestTheNaiveClientSpreadsOverSeveralConnections(t *testing.T) {
 }
 
 func TestNaiveConnectionsOutOfRangeAreRefused(t *testing.T) {
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range []int{-1, 17} {
 		c := &config.ClientConfig{Transport: config.TCP, RemoteAddr: "127.0.0.1:3080",
-			Naive: config.NaiveClientConfig{Binary: "/bin/true", Server: "tunnel.example.com:443", Username: "u", Password: "p", Connections: n}}
+			Naive: config.NaiveClientConfig{Binary: binary, Server: "tunnel.example.com:443", Username: "u", Password: "p", Connections: n}}
 		if err := ValidateClient(c); err == nil || !strings.Contains(err.Error(), "connections") {
 			t.Errorf("connections = %d: %v, want the range refused", n, err)
 		}

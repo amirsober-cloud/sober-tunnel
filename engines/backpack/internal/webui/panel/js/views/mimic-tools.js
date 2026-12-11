@@ -104,7 +104,7 @@ function operation(command) {
  if(command==='edit-node'){
   showNetworkDefaults(networkDefaults[selectedAlias]||{});
  }else if(['setup-iran','add-node'].includes(command)){
-  for(const flag of ['tun','dns','gateway','resume']){
+  for(const flag of ['tun','dns','gateway','resume','verified-tls']){
    const input=get('mimic-form').querySelector('[data-flag="'+flag+'"]');
    if(input){input.value='false';input.dataset.original='false';}
   }

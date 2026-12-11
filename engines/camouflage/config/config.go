@@ -67,10 +67,11 @@ type MimicListener struct {
 // node's endpoints share one SOCKS port and one pool; the dialer spreads pipes
 // across them with a fluctuating mimic distribution.
 type Endpoint struct {
-	SSHRelay   *SSHRelay `json:"-"`
-	Target     string    `json:"target"`                // "host:port"
-	Mimic      string    `json:"mimic"`                 // "ssh" | "tls" | "smtp" | "imap"
-	ServerName string    `json:"server_name,omitempty"` // TLS SNI
+	SSHRelay    *SSHRelay `json:"-"`
+	Target      string    `json:"target"`                 // "host:port"
+	Mimic       string    `json:"mimic"`                  // "ssh" | "tls" | "smtp" | "imap"
+	ServerName  string    `json:"server_name,omitempty"`  // TLS SNI
+	VerifiedTLS bool      `json:"verified_tls,omitempty"` // standard Go TLS 1.3 with certificate verification
 }
 
 // ForeignNode defines the connection parameters for upstream egress servers
@@ -247,6 +248,9 @@ func (c *AppConfig) Validate() error {
 				}
 			}
 			for _, ep := range n.Endpoints {
+				if ep.VerifiedTLS && (ep.Mimic != "tls" || strings.TrimSpace(ep.ServerName) == "") {
+					return errors.New("verified_tls requires a TLS endpoint and server_name")
+				}
 				host, p, err := net.SplitHostPort(ep.Target)
 				pn, pe := strconv.Atoi(p)
 				if err != nil || pe != nil || host == "" || strings.ContainsAny(host, " \t\r\n/\\") || !portOK(pn) || !known[ep.Mimic] {

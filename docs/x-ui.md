@@ -17,6 +17,51 @@ foreign IP, protocol ports, persona and authentication key. Save and start the
 hub, then run Probe and Full connection test. Speed tests open their own tunnel
 connection; they are not a measurement of x-ui client throughput.
 
+### Experimental verified TLS endpoint
+
+In the Iran hub's advanced JSON editor, set `"verified_tls": true` on an
+endpoint with `"mimic": "tls"` and set `server_name` to the certificate's DNS
+name. The hub uses Go TLS 1.3 and verifies the certificate against system trust
+roots before performing Camouflage token authentication. The existing foreign
+TLS listener can be used if it serves a trusted certificate for that name.
+Leave the field absent on endpoints using the legacy TLS client.
+
+#### راه‌اندازی روی هاب‌های دیگر
+
+بعد از نصب نسخه‌ای که این قابلیت را دارد، روی پنل **هاب ایران** برو به
+**Camouflage → تونل موردنظر → Edit foreign node → Advanced**. گزینهٔ
+**Verified TLS** را فعال کن و **TLS servername** را روی نام DNS گواهی خروجی
+بگذار. این گزینه در فرم ساخت هاب و افزودن نود هم موجود است و پیش‌فرض آن خاموش است.
+پس از **Build validated preview**، نتیجه را در JSON بررسی کن. نمونه:
+
+```json
+{
+  "target": "203.0.113.10:743",
+  "mimic": "tls",
+  "server_name": "exit.example.com",
+  "verified_tls": true
+}
+```
+
+با **Stop → Validate and save → Start** تغییر را اعمال کن، سپس **Probe** را
+برای همان نود اجرا کن. خروجی باید TLS 1.3 و زنجیرهٔ گواهی معتبر برای همان نام
+داشته باشد. برای برگشت، `verified_tls` را `false` کن و همان مراحل را انجام بده.
+
+| گزینهٔ هاب | مقدار در صورت حذف از کانفیگ |
+| --- | --- |
+| `verified_tls` | `false`؛ برای فعال‌سازی، `server_name` لازم است |
+| `target` و `server_name` برای TLS تأییدشده | از تنظیم خروجی و نام گواهی همان سرور |
+| `socks_bind` | `127.0.0.1` |
+| `min_connections` و `max_connections` | `10` و `20` |
+| `bandwidth_limit_mbps` و `bandwidth_jitter_mbps` | `8` و `2` |
+| `resume`، `tun_enabled`، `dns_enabled` و `gateway_enabled` | خاموش |
+| `tun_name` و `tun_addr` | هنگام فعال‌سازی TUN، از هاب تخصیص داده می‌شوند |
+| `gateway_iface` و `gateway_lan` | تشخیص خودکار رابط و همهٔ ترافیک عبوری همان رابط، هنگام فعال بودن Gateway |
+| `ssh_relay` | خالی، اتصال مستقیم |
+
+این جدول پیش‌فرض بارگذاری JSON را نشان می‌دهد. فرم ساخت ممکن است با توجه به
+پروفایل انتخابی یا وضعیت سرور، مقدار دیگری پیشنهاد کند.
+
 ### Optional SSH relay for an Iran hub
 
 In **Setup Iran hub**, **Add foreign node**, or **Edit foreign node**, enter the

@@ -93,7 +93,7 @@ func editIranNode(cfg *config.AppConfig, node config.ForeignNode) {
 		Alias:               node.Alias,
 		LocalSocksPort:      socks,
 		AuthToken:           tok,
-		Endpoints:           buildEndpoints(ip, types, portMap, sni),
+		Endpoints:           configureEndpointTLSVerification(buildEndpoints(ip, types, portMap, sni), usesVerifiedTLS(node.Endpoints), sni),
 		MinConnections:      minC,
 		MaxConnections:      maxC,
 		BandwidthLimitMbps:  bw,

@@ -58,19 +58,20 @@ func (m *TLSMimic) Accept(conn net.Conn) (net.Conn, net.Conn, error) {
 		// Not even a valid TLS ClientHello; nothing believable to serve.
 		return nil, conn, err
 	}
-	_ = conn.SetDeadline(time.Time{})
-
 	// Record the decrypted inner bytes so a non-client can be replayed to the decoy;
 	// read the channel-bound auth through the recorder.
 	rec := &RecorderConn{Conn: tlsConn, recording: true}
 	if !haveFP {
+		_ = conn.SetDeadline(time.Time{})
 		// No usable certificate was served (e.g. an ACME challenge handshake). Treat
 		// as unauthenticated and route to the decoy.
 		return nil, buildReplayConn(tlsConn, rec), securestream.ErrAuth
 	}
 	if err := serverVerifyTLS(tlsConn, rec, m.Token, servedFP, m.Filter); err != nil {
+		_ = conn.SetDeadline(time.Time{})
 		return nil, buildReplayConn(tlsConn, rec), err // ErrAuth -> decoy
 	}
+	_ = conn.SetDeadline(time.Time{})
 	rec.Stop()
 	return securestream.MeterAuthenticatedConn(rec), nil, nil // one TLS crypto layer
 }
@@ -127,8 +128,6 @@ func (c *TLSClient) Dial(conn net.Conn) (net.Conn, error) {
 	if err := uconn.Handshake(); err != nil {
 		return nil, fmt.Errorf("tls handshake: %w", err)
 	}
-	_ = conn.SetDeadline(time.Time{})
-
 	state := uconn.ConnectionState()
 	if len(state.PeerCertificates) == 0 {
 		return nil, fmt.Errorf("tls: server presented no certificate")
@@ -144,7 +143,38 @@ func (c *TLSClient) Dial(conn net.Conn) (net.Conn, error) {
 	if err := clientProveTLS(uconn, c.Token, certFP); err != nil {
 		return nil, err
 	}
+	_ = conn.SetDeadline(time.Time{})
 	return securestream.MeterAuthenticatedConn(uconn), nil
 }
 
 func (c *TLSClient) Name() string { return "tls" }
+
+// VerifiedTLSClient uses Go's standard TLS handshake and system trust roots.
+// The same token proof and authenticated stream format are used after TLS.
+type VerifiedTLSClient struct {
+	Token      string
+	ServerName string
+}
+
+func (c *VerifiedTLSClient) Dial(conn net.Conn) (net.Conn, error) {
+	if err := conn.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
+		return nil, fmt.Errorf("verified TLS deadline: %w", err)
+	}
+	verified := tls.Client(conn, &tls.Config{
+		ServerName: c.ServerName,
+		MinVersion: tls.VersionTLS13,
+	})
+	if err := verified.Handshake(); err != nil {
+		return nil, fmt.Errorf("verified TLS handshake: %w", err)
+	}
+	leaf := verified.ConnectionState().PeerCertificates[0]
+	if err := clientProveTLS(verified, c.Token, sha256.Sum256(leaf.Raw)); err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return nil, fmt.Errorf("clear verified TLS deadline: %w", err)
+	}
+	return securestream.MeterAuthenticatedConn(verified), nil
+}
+
+func (*VerifiedTLSClient) Name() string { return "tls" }

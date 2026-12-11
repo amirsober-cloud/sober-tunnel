@@ -28,6 +28,9 @@ func hubYamuxConfig() *yamux.Config {
 
 // clientMimicFor builds the client camouflage for an endpoint's mimic type.
 func clientMimicFor(ep config.Endpoint, token string) mimic.ClientMimic {
+	if ep.VerifiedTLS {
+		return &mimic.VerifiedTLSClient{Token: token, ServerName: ep.ServerName}
+	}
 	switch ep.Mimic {
 	case "tls", "smtps", "imaps", "directadmin", "https-alt", "docker", "grafana", "prometheus",
 		"cpanel", "whm", "webmail":

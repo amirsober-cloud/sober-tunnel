@@ -339,6 +339,7 @@ func cmdAddNode(args []string) {
 	pgPort := fs.Int("postgres-port", 5432, "foreign PostgreSQL (STARTTLS) mimic port")
 	mysqlPort := fs.Int("mysql-port", 3306, "foreign MySQL (STARTTLS) mimic port")
 	tlsServerName := fs.String("tls-servername", "", "TLS SNI (set to the foreign's domain for a real cert)")
+	verifiedTLS := fs.Bool("verified-tls", false, "verify the TLS endpoint certificate with Go TLS 1.3 (default: disabled)")
 	socksPort := fs.Int("socks-port", 0, "local SOCKS5 bind port")
 	resume := fs.Bool("resume", false, "preserve TCP streams across a failed lane; requires an upgraded foreign core")
 	relayAddress := fs.String("ssh-relay-address", "", "SSH relay host:port (empty uses direct connections)")
@@ -545,7 +546,7 @@ func cmdAddNode(args []string) {
 		LocalSocksPort:      *socksPort,
 		SocksBind:           *socksBind,
 		AuthToken:           authKey,
-		Endpoints:           endpoints,
+		Endpoints:           configureEndpointTLSVerification(endpoints, *verifiedTLS, *tlsServerName),
 		TunEnabled:          tunEnabled,
 		TunName:             tName,
 		TunAddr:             tAddr,

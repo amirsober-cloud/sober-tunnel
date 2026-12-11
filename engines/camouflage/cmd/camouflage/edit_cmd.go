@@ -325,6 +325,7 @@ func cmdEditNode(args []string) {
 	imapsPort := fs.Int("imaps-port", ports["imaps"], "foreign IMAPS mimic port")
 	daPort := fs.Int("directadmin-port", ports["directadmin"], "foreign DirectAdmin mimic port")
 	tlsServerName := fs.String("tls-servername", firstEndpointSNI(*node), "TLS SNI (the foreign's domain, for a real cert)")
+	verifiedTLS := fs.Bool("verified-tls", usesVerifiedTLS(node.Endpoints), "verify the TLS endpoint certificate with Go TLS 1.3 (default: disabled)")
 	socksPort := fs.Int("socks-port", node.LocalSocksPort, "local SOCKS5 bind port")
 	resume := fs.Bool("resume", node.Resume, "preserve TCP streams across a failed lane; requires an upgraded foreign core")
 	var currentRelay config.SSHRelay
@@ -424,7 +425,7 @@ func cmdEditNode(args []string) {
 		LocalSocksPort:      *socksPort,
 		SocksBind:           *socksBind,
 		AuthToken:           newToken,
-		Endpoints:           buildEndpoints(*targetIP, types, portMap, *tlsServerName),
+		Endpoints:           configureEndpointTLSVerification(buildEndpoints(*targetIP, types, portMap, *tlsServerName), *verifiedTLS, *tlsServerName),
 		TunEnabled:          tunEnabled,
 		TunName:             tName,
 		TunAddr:             tAddr,
@@ -449,8 +450,43 @@ func cmdEditNode(args []string) {
 	restartDaemon()
 }
 
-// firstEndpointSNI returns the first non-empty endpoint SNI for a node.
+func usesVerifiedTLS(endpoints []config.Endpoint) bool {
+	for _, endpoint := range endpoints {
+		if endpoint.Mimic == "tls" && endpoint.VerifiedTLS {
+			return true
+		}
+	}
+	return false
+}
+
+func configureEndpointTLSVerification(endpoints []config.Endpoint, enabled bool, name string) []config.Endpoint {
+	if !enabled {
+		return endpoints
+	}
+	for i := range endpoints {
+		if endpoints[i].Mimic != "tls" {
+			continue
+		}
+		if name != "" {
+			endpoints[i].ServerName = name
+		}
+		if strings.TrimSpace(endpoints[i].ServerName) == "" {
+			fail("--verified-tls requires --tls-servername or a pairing token with a TLS name")
+		}
+		endpoints[i].VerifiedTLS = true
+		return endpoints
+	}
+	fail("--verified-tls requires a tls endpoint")
+	return nil
+}
+
+// firstEndpointSNI returns the verified TLS name when configured.
 func firstEndpointSNI(node config.ForeignNode) string {
+	for _, e := range node.Endpoints {
+		if e.Mimic == "tls" && e.VerifiedTLS {
+			return e.ServerName
+		}
+	}
 	for _, e := range node.Endpoints {
 		if e.ServerName != "" {
 			return e.ServerName

@@ -10,14 +10,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amirsober-cloud/sober-tunnel/internal/admission"
 	"github.com/amirsober-cloud/sober-tunnel/internal/config"
 	"github.com/amirsober-cloud/sober-tunnel/internal/logger"
 	"github.com/amirsober-cloud/sober-tunnel/internal/mux"
+	"github.com/amirsober-cloud/sober-tunnel/internal/protocol"
 	"github.com/amirsober-cloud/sober-tunnel/internal/transport"
 )
 
 func TestManagerMultiplexedRoundTrip(t *testing.T) {
 	logger.Init()
+	for _, name := range []string{"tcp", "quic", "kcp"} {
+		t.Run(name, func(t *testing.T) { testAuthenticatedRoundTrip(t, name) })
+	}
+}
+
+func testAuthenticatedRoundTrip(t *testing.T, name string) {
+	newTransport := func() transport.Transport {
+		tr, err := transport.NewTransport(name, config.KCPConfig{}, config.QUICConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tr
+	}
+	t.Setenv("SOBER_TUNNEL_KEY", fmt.Sprintf("%064x", 123))
+	server, err := protocol.PeerTLS(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := protocol.PeerTLS(false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	target, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -32,20 +56,37 @@ func TestManagerMultiplexedRoundTrip(t *testing.T) {
 			go func() { defer conn.Close(); io.Copy(conn, conn) }()
 		}
 	}()
-	tunnel, err := net.Listen("tcp", "127.0.0.1:0")
+	tunnel, err := newTransport().Listen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tunnel.Close()
+	var gate admission.Gate
+	reconnected := make(chan error, 1)
 	go func() {
-		conn, err := tunnel.Accept()
-		if err == nil {
-			mux.NewHandler(mux.NewManager()).Handle(conn)
+		for i := 0; i < 2; i++ {
+			err := transport.AcceptOne(tunnel, &gate, func(conn net.Conn, release func()) {
+				secure, err := protocol.Authenticate(conn, server, true)
+				release()
+				if i == 1 {
+					reconnected <- err
+				}
+				if err != nil {
+					conn.Close()
+					t.Error(err)
+					return
+				}
+				mux.NewHandler(mux.NewManager()).Handle(secure)
+			})
+			if err != nil {
+				reconnected <- err
+				return
+			}
 		}
 	}()
 	host, port, _ := net.SplitHostPort(tunnel.Addr().String())
 	p, _ := strconv.Atoi(port)
-	manager := New(transport.NewTCP())
+	manager := New(newTransport(), client)
 	manager.Start(&config.Config{RemoteHost: host, RemotePort: p, MinConnections: 1, MaxConnections: 1})
 	defer manager.Stop()
 	session := manager.FreeSession()
@@ -113,8 +154,21 @@ func TestManagerMultiplexedRoundTrip(t *testing.T) {
 	if manager.pool.Size() != 1 {
 		t.Fatal("refused target disconnected shared tunnel")
 	}
-	manager.pool.Remove(session.Conn)
-	if manager.FreeSession() != nil {
-		t.Fatal("closed session remains available")
+	// Simulate a broken link. Only the normal maintenance loop may refill it.
+	session.Conn.Close()
+	select {
+	case err := <-reconnected:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(14 * time.Second):
+		t.Fatal("no authenticated reconnect")
 	}
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+		if next := manager.FreeSession(); next != nil && next != session {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("replacement session not available")
 }

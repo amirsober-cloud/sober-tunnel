@@ -537,24 +537,12 @@ func (s *server) guard(need Scope, next http.HandlerFunc) http.HandlerFunc {
 	// credential is counted too — that is the one most worth knowing about.
 	// See selfmetrics.go.
 	return instrument(func(w http.ResponseWriter, r *http.Request) {
-		// A presented credential that is wrong is a guess, and guesses are
-		// rate-limited wherever they arrive.
-		//
-		// The login form has been limited since there was a login form. Tokens
-		// arrived later and got none of it, so /metrics — an endpoint that
-		// exists to be polled by something that is not a browser — would answer
-		// an unlimited number of guesses at line rate. The same limiter is used
-		// rather than a second one: two rate limiters is how they drift, and an
-		// attacker does not care which door they are trying.
-		if secret := bearer(r); secret != "" {
-			if blocked, left := limiter.blocked(clientIP(r)); blocked {
-				http.Error(w, fmt.Sprintf("too many failed attempts — try again in %d minutes",
-					int(left.Minutes())+1), http.StatusTooManyRequests)
-				return
-			}
+		who, ok, left := s.identifyLimited(r)
+		if left > 0 {
+			http.Error(w, fmt.Sprintf("too many failed attempts — try again in %d minutes",
+				int(left.Minutes())+1), http.StatusTooManyRequests)
+			return
 		}
-
-		who, ok := s.identify(r)
 		if !ok || who.Scope < need {
 			// A browser gets sent to the login page; anything else gets a
 			// status code, because a scraper following a redirect to an HTML
@@ -593,22 +581,31 @@ func (s *server) guard(need Scope, next http.HandlerFunc) http.HandlerFunc {
 // as counting: a fleet behind one NAT address would otherwise have its working
 // scraper locked out by somebody else's typo.
 func (s *server) identify(r *http.Request) (caller, bool) {
+	who, ok, _ := s.identifyLimited(r)
+	return who, ok
+}
+
+func (s *server) identifyLimited(r *http.Request) (caller, bool, time.Duration) {
 	ip := clientIP(r)
 	if c, err := r.Cookie(authCookieName(r, sessionCookie)); err == nil && s.sessions.valid(c.Value) {
 		// The session is the panel password, which is full access. Named
 		// operators at lesser levels are a separate credential — a token —
 		// because a second password on the same login form would be a second
 		// thing to brute force against the same rate limiter.
-		return caller{Kind: "session", Name: sessionID(c.Value), Scope: ScopeAdmin, IP: ip}, true
+		return caller{Kind: "session", Name: sessionID(c.Value), Scope: ScopeAdmin, IP: ip}, true, 0
 	}
 	if secret := bearer(r); secret != "" {
-		if tok, ok := checkToken(secret); ok {
-			limiter.reset(ip)
-			return caller{Kind: "token", Name: tok.Name, Scope: tok.Scope, IP: ip}, true
+		// Reserve before checking so concurrent guesses share the same limit.
+		// A monitoring token must never reset a browser's login failures.
+		if ok, left := apiLimiter.attempt(ip); !ok {
+			return caller{IP: ip}, false, left
 		}
-		limiter.fail(ip)
+		if tok, ok := checkToken(secret); ok {
+			apiLimiter.reset(ip)
+			return caller{Kind: "token", Name: tok.Name, Scope: tok.Scope, IP: ip}, true, 0
+		}
 	}
-	return caller{IP: ip}, false
+	return caller{IP: ip}, false, 0
 }
 
 // note writes one line of the record.

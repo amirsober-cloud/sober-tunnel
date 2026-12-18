@@ -4,6 +4,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 // Gate bounds the connections a listener holds before they have proved the
@@ -18,12 +20,8 @@ import (
 //
 // A bound on strangers must not become a way to shut out the genuine client,
 // and a Total that anyone can fill would be exactly that. So a host that has
-// proved the token (Prove) passes without taking a place, for as long as it
-// keeps proving it: its control re-dials and its pool refills are never
-// refused, however full the gate is. A stranger cannot pass as one — a TCP
-// source address cannot be forged into a completed connection — and IPv6 hosts
-// are counted by /64, the block one subscriber is given, so a single one cannot
-// multiply itself into the whole Total.
+// proved the token (Prove) uses a separate reserve for reconnects. Other
+// users may share that address or IPv6 /64, so this reserve is bounded too.
 //
 // The zero value uses the defaults.
 type Gate struct {
@@ -32,10 +30,12 @@ type Gate struct {
 	PerHost int
 	Total   int
 
-	mu     sync.Mutex
-	byHost map[string]int
-	all    int
-	proven map[string]time.Time
+	mu                 sync.Mutex
+	byHost             map[string]int
+	all                int
+	proven             map[string]time.Time
+	reserved           int
+	starts, reconnects *rate.Limiter
 }
 
 // The default bounds: far above what a genuine client holds unproven at once,
@@ -45,7 +45,7 @@ const (
 	DefaultTotal   = 1024
 )
 
-// provenFor is how long a host that proved the token passes without a place.
+// provenFor is how long a host may use the reconnect reserve.
 // Renewed every time it proves it again, which a working client does with every
 // pool connection.
 const provenFor = time.Hour
@@ -91,14 +91,25 @@ func (g *Gate) Prove(addr net.Addr) {
 }
 
 // Enter reserves a place for one connection from addr; leave gives it back once
-// the connection has been judged. ok is false when there is no place. A host
-// that has proved the token needs none: leave is then a no-op.
+// the connection has been judged. Both admission classes require release.
 func (g *Gate) Enter(addr net.Addr) (leave func(), ok bool) {
 	key := hostKey(addr)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.starts == nil {
+		g.starts = rate.NewLimiter(512, DefaultTotal)
+		g.reconnects = rate.NewLimiter(1024, 2048)
+	}
 	if at, ok := g.proven[key]; ok && time.Since(at) < provenFor {
-		return func() {}, true
+		if g.reserved >= 512 || !g.reconnects.Allow() {
+			return nil, false
+		}
+		g.reserved++
+		return sync.OnceFunc(func() {
+			g.mu.Lock()
+			g.reserved--
+			g.mu.Unlock()
+		}), true
 	}
 	perHost, total := g.PerHost, g.Total
 	if perHost == 0 {
@@ -107,7 +118,7 @@ func (g *Gate) Enter(addr net.Addr) (leave func(), ok bool) {
 	if total == 0 {
 		total = DefaultTotal
 	}
-	if g.all >= total || g.byHost[key] >= perHost {
+	if g.all >= total || g.byHost[key] >= perHost || !g.starts.Allow() {
 		return nil, false
 	}
 	if g.byHost == nil {
@@ -133,7 +144,7 @@ func (g *Gate) Enter(addr net.Addr) (leave func(), ok bool) {
 func (g *Gate) Admit(conn net.Conn, logf func(string, ...any)) (leave func(), ok bool) {
 	leave, ok = g.Enter(conn.RemoteAddr())
 	if !ok {
-		logf("refusing a connection from %s: too many connections that have not proved the token", conn.RemoteAddr())
+		logf("refusing a connection from %s: handshake admission limit reached", conn.RemoteAddr())
 		conn.Close()
 	}
 	return leave, ok

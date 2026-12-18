@@ -188,6 +188,10 @@ func (s *UdpTransport) acceptControlClaims(g *udpGen, listener net.Listener, cla
 // and answers it. It leaves the connection open on success; the caller closes
 // it when this returns false.
 func (s *UdpTransport) validControlClaim(g *udpGen, conn net.Conn) (*network.PeerSession, bool) {
+	source := controlSource(conn, "udp")
+	if source.Limited() {
+		return nil, false
+	}
 	// Set a read deadline for the token response
 	if err := conn.SetReadDeadline(time.Now().Add(controlClaimTimeout)); err != nil {
 		s.logger.Errorf("failed to set read deadline: %v", err)
@@ -222,6 +226,7 @@ func (s *UdpTransport) validControlClaim(g *udpGen, conn net.Conn) (*network.Pee
 			return nil, false
 		}
 		if !tokenMatches(msg, s.config.Token) {
+			source.Failed()
 			s.logger.Warnf("invalid security token received")
 			return nil, false
 		}

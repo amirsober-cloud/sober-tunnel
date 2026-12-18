@@ -191,7 +191,7 @@ func ServerHandshake(conn net.Conn, r io.Reader, token string, filter *ReplayFil
 	// egress's own monotonic clock for its TTL, so no cross-node time sync (and no
 	// external NTP) is required.
 	if filter != nil && !filter.Accept(saltC) {
-		return nil, ErrAuth
+		return nil, ErrReplay
 	}
 
 	// 4. Authenticated. Send our salt and derive the write key.

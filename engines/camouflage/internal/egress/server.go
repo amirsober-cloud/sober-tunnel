@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/config"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/admission"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/mimic"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/resumestream"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/securestream"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/sysutil"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tlscert"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tunproto"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/security"
 	"github.com/hashicorp/yamux"
 )
 
@@ -33,6 +35,24 @@ const (
 )
 
 const tlsCertDir = "/etc/sober-tunnel/standalone/tls"
+
+// Shared across all mimic ports. Decoys never occupy handshake capacity.
+var pendingHandshakes admission.Gate
+var activeDecoys = make(slots, 128)
+
+type slots chan struct{}
+
+func (s slots) start(c net.Conn, work func(net.Conn)) {
+	select {
+	case s <- struct{}{}:
+		go func() {
+			defer func() { <-s }()
+			work(c)
+		}()
+	default:
+		c.Close()
+	}
+}
 
 // Egress dial policy, set once at StartForeignDaemon. Default is IPv4-only egress
 // so a misconfiguration can never leak the server's IPv6 identity.
@@ -123,12 +143,29 @@ func startMimicListener(cfg *config.AppConfig, ml config.MimicListener, filter *
 	}
 	slog.Info("mimic listener active", "type", ml.Type, "addr", listenAddr)
 
+	registry := resumeRegistry(cfg.AuthToken)
+	handle := func(c net.Conn) { handleIncomingConnectionScoped(c, m, ml.Type, registry) }
+	var delay time.Duration
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			delay = min(time.Second, max(5*time.Millisecond, 2*delay))
+			time.Sleep(delay)
 			continue
 		}
-		go handleIncomingConnectionScoped(conn, m, ml.Type, resumeRegistry(cfg.AuthToken))
+		delay = 0
+		release, ok := pendingHandshakes.Enter(conn.RemoteAddr())
+		if !ok {
+			conn.Close()
+			continue
+		}
+		go func() {
+			defer release()
+			handle(conn)
+		}()
 	}
 }
 
@@ -302,10 +339,20 @@ func handleIncomingConnectionScoped(conn net.Conn, m mimic.ServerMimic, label st
 		// A wrong credential, a replayed handshake, or a probe not speaking our
 		// protocol. Route it to the decoy so the port looks like a real service
 		// (no ban, uniform behavior).
+		source := security.Source(conn.RemoteAddr().String(), conn.LocalAddr().String(), "camouflage")
+		if errors.Is(err, securestream.ErrReplay) {
+			source.Replay()
+		} else if errors.Is(err, securestream.ErrBadProof) {
+			source.Failed()
+		}
 		if errors.Is(err, securestream.ErrAuth) {
 			slog.Debug("unauthorized/replayed probe; routing to decoy", "client_ip", clientIP, "mimic", label)
 		}
-		go m.ProxyDecoy(replayConn)
+		if replayConn == nil {
+			conn.Close()
+			return
+		}
+		activeDecoys.start(replayConn, m.ProxyDecoy)
 		return
 	}
 

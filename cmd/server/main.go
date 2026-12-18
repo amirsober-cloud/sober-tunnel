@@ -4,11 +4,14 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 
+	"github.com/amirsober-cloud/sober-tunnel/internal/admission"
 	"github.com/amirsober-cloud/sober-tunnel/internal/config"
 	"github.com/amirsober-cloud/sober-tunnel/internal/connection"
 	"github.com/amirsober-cloud/sober-tunnel/internal/logger"
 	"github.com/amirsober-cloud/sober-tunnel/internal/mux"
+	"github.com/amirsober-cloud/sober-tunnel/internal/protocol"
 	"github.com/amirsober-cloud/sober-tunnel/internal/transport"
 )
 
@@ -50,6 +53,10 @@ func main() {
 		cfg.ListenPort,
 	)
 
+	auth, err := protocol.PeerTLS(true)
+	if err != nil {
+		log.Fatal(err)
+	}
 	listener, err := t.Listen(addr)
 
 	if err != nil {
@@ -76,30 +83,21 @@ func main() {
 
 	}()
 
-	for {
-
-		conn, err := listener.Accept()
-
+	var pending admission.Gate
+	handle := func(raw net.Conn, release func()) {
+		secure, err := protocol.Authenticate(raw, auth, true)
+		release()
 		if err != nil {
-
-			logger.Info.Println(
-				"Server stopped",
-			)
-
-			break
+			raw.Close()
+			return
 		}
-
-		logger.Info.Printf(
-			"Client connected: %s",
-			conn.RemoteAddr(),
-		)
-
-		manager := mux.NewManager()
-
-		handler := mux.NewHandler(
-			manager,
-		)
-
-		go handler.Handle(conn)
+		logger.Info.Printf("Authenticated client connected: %s", raw.RemoteAddr())
+		mux.NewHandler(mux.NewManager()).Handle(secure)
+	}
+	for {
+		if err := transport.AcceptOne(listener, &pending, handle); err != nil {
+			logger.Info.Println("Server stopped")
+			return
+		}
 	}
 }

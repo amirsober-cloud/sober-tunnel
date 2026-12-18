@@ -1,16 +1,19 @@
 package connection
 
 import (
+	"crypto/tls"
 	"fmt"
 	"time"
 
 	"github.com/amirsober-cloud/sober-tunnel/internal/config"
 	"github.com/amirsober-cloud/sober-tunnel/internal/health"
 	"github.com/amirsober-cloud/sober-tunnel/internal/logger"
+	"github.com/amirsober-cloud/sober-tunnel/internal/protocol"
 	"github.com/amirsober-cloud/sober-tunnel/internal/transport"
 )
 
 type Manager struct {
+	auth      *tls.Config
 	transport transport.Transport
 	pool      *Pool
 
@@ -24,13 +27,14 @@ type Manager struct {
 	stop chan struct{}
 }
 
-func New(t transport.Transport) *Manager {
+func New(t transport.Transport, auth *tls.Config) *Manager {
 
 	checker := health.New()
 
 	pool := NewPool()
 
 	return &Manager{
+		auth:      auth,
 		transport: t,
 		pool:      pool,
 		checker:   checker,
@@ -88,6 +92,13 @@ func (m *Manager) createConnection(address string) {
 		return
 	}
 
+	secure, err := protocol.Authenticate(conn, m.auth, false)
+	if err != nil {
+		conn.Close()
+		logger.Error.Println("Tunnel authentication failed")
+		return
+	}
+	conn = secure
 	session := m.pool.Add(conn)
 	if session == nil {
 		return

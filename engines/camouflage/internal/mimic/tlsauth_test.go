@@ -36,6 +36,9 @@ func TestTLSAuthSuccess(t *testing.T) {
 func TestTLSAuthWrongToken(t *testing.T) {
 	fp := [32]byte{9}
 	_, se := runAuth(t, "client-tok", "server-tok", fp, fp, nil)
+	if !errors.Is(se, securestream.ErrBadProof) {
+		t.Fatal("missing proof failure classification")
+	}
 	if !errors.Is(se, securestream.ErrAuth) {
 		t.Fatalf("server err = %v, want ErrAuth", se)
 	}
@@ -59,7 +62,7 @@ func TestTLSAuthNonMagicIsDecoy(t *testing.T) {
 	defer s.Close()
 	s.SetDeadline(time.Now().Add(3 * time.Second))
 	go func() { c.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n")) }()
-	if err := serverVerifyTLS(s, s, "tok", [32]byte{}, nil); !errors.Is(err, securestream.ErrAuth) {
+	if err := serverVerifyTLS(s, s, "tok", [32]byte{}, nil); err != securestream.ErrAuth {
 		t.Fatalf("HTTP probe should be ErrAuth, got %v", err)
 	}
 }

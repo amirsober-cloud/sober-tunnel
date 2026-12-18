@@ -95,8 +95,23 @@ func (k *KCPTransport) Listen(address string) (net.Listener, error) {
 		return nil, err
 	}
 
-	return listener, nil
+	return &kcpListener{Listener: listener, cfg: k.cfg}, nil
 }
+
+type kcpListener struct {
+	*kcp.Listener
+	cfg config.KCPConfig
+}
+
+func (l *kcpListener) Accept() (net.Conn, error) {
+	session, err := l.AcceptKCP()
+	if err != nil {
+		return nil, err
+	}
+	ConfigureKCP(session, l.cfg)
+	return session, nil
+}
+
 func ConfigureKCP(conn *kcp.UDPSession, cfg config.KCPConfig) {
 
 	conn.SetNoDelay(

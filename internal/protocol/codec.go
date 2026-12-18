@@ -32,16 +32,20 @@ func ReadFrame(
 		return nil, errors.New("frame too large")
 	}
 
-	data := make(
-		[]byte,
-		size,
-	)
-
-	if _, err := io.ReadFull(
-		r,
-		data,
-	); err != nil {
-		return nil, err
+	// Normal 32 KiB transfers need one allocation. Grow larger frames only
+	// after receiving data, so a length prefix cannot reserve 16 MiB.
+	data := make([]byte, min(int(size), 64<<10))
+	for offset := 0; ; {
+		if _, err := io.ReadFull(r, data[offset:]); err != nil {
+			return nil, err
+		}
+		if len(data) == int(size) {
+			break
+		}
+		offset = len(data)
+		next := make([]byte, min(2*offset, int(size)))
+		copy(next, data)
+		data = next
 	}
 
 	return Decode(data)

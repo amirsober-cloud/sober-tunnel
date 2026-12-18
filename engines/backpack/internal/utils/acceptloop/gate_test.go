@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+func TestReconnectReserveBounded(t *testing.T) {
+	var g Gate
+	addr := &net.TCPAddr{IP: net.ParseIP("192.0.2.1")}
+	g.Prove(addr)
+	var releases []func()
+	for i := 0; i < 512; i++ {
+		f, ok := g.Enter(addr)
+		if !ok {
+			t.Fatal(i)
+		}
+		releases = append(releases, f)
+	}
+	if _, ok := g.Enter(addr); ok {
+		t.Fatal("reserve exceeded")
+	}
+	for _, f := range releases {
+		f()
+		f()
+	}
+	if g.reserved != 0 {
+		t.Fatal("reserve leaked")
+	}
+}
+
 // The pre-authentication budget: a host may hold only so many connections that
 // have not yet proved anything, and the listener only so many in all.
 func TestThePreauthGateBoundsStrangersPerHostAndInAll(t *testing.T) {

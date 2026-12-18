@@ -317,6 +317,11 @@ func (s *TcpMuxTransport) admitTunnelConn(g *tcpMuxGen, conn net.Conn) {
 // admitControlChannel verifies a peer claiming the control channel, answers it,
 // and offers it as the candidate for channelHandshake to publish.
 func (s *TcpMuxTransport) admitControlChannel(g *tcpMuxGen, conn net.Conn, ann announcement) {
+	source := controlSource(conn, "tcpmux")
+	if source.Limited() {
+		conn.Close()
+		return
+	}
 	var ack, nonce string
 	var muxVersion int
 	var session *network.PeerSession
@@ -336,6 +341,7 @@ func (s *TcpMuxTransport) admitControlChannel(g *tcpMuxGen, conn net.Conn, ann a
 			return
 		}
 		if !tokenMatches(ann.payload, s.config.Token) {
+			source.Failed()
 			s.logger.Warnf("invalid security token received from %s — telling it so, rather than "+
 				"closing without a word, which reads to the client exactly like an old server", conn.RemoteAddr())
 			refuseControl(conn, utils.RefusedBadToken)

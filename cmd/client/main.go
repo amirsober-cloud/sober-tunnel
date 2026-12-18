@@ -9,6 +9,7 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/internal/config"
 	"github.com/amirsober-cloud/sober-tunnel/internal/connection"
 	"github.com/amirsober-cloud/sober-tunnel/internal/logger"
+	"github.com/amirsober-cloud/sober-tunnel/internal/protocol"
 	"github.com/amirsober-cloud/sober-tunnel/internal/transport"
 )
 
@@ -60,7 +61,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	manager := connection.New(t)
+	auth, err := protocol.PeerTLS(false)
+	if err != nil {
+		log.Fatal(err)
+	}
+	manager := connection.New(t, auth)
 
 	manager.Start(cfg)
 

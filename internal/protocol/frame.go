@@ -161,6 +161,9 @@ func Decode(data []byte) (*Frame, error) {
 		return nil, errors.New("payload too large")
 	}
 
+	if int(payloadLen) > buf.Len() {
+		return nil, io.ErrUnexpectedEOF
+	}
 	if payloadLen > 0 {
 
 		f.Payload = make(

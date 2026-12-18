@@ -9,6 +9,7 @@ import (
 	"net"
 
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/securestream"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/security"
 )
 
 // Channel-bound token authentication used inside the TLS mimic. TLS provides the
@@ -78,11 +79,14 @@ func serverVerifyTLS(w io.Writer, r io.Reader, token string, certFP [32]byte, fi
 		return securestream.ErrAuth
 	}
 	nonce, mac := body[:tlsNonceLen], body[tlsNonceLen:]
+	if conn, ok := w.(net.Conn); ok && security.Source(conn.RemoteAddr().String(), conn.LocalAddr().String(), "camouflage").Limited() {
+		return securestream.ErrAuth
+	}
 	if !hmac.Equal(mac, tlsAuthMAC(token, certFP, nonce, 'C')) {
-		return securestream.ErrAuth // wrong token or MITM (cert fingerprint differs)
+		return securestream.ErrBadProof
 	}
 	if filter != nil && !filter.Accept(nonce) {
-		return securestream.ErrAuth // replayed handshake
+		return securestream.ErrReplay
 	}
 	if _, err := w.Write(tlsAuthMAC(token, certFP, nonce, 'S')); err != nil {
 		return err

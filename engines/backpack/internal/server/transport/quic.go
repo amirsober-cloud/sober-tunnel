@@ -418,8 +418,16 @@ func (s *QuicTransport) acceptStream(g *quicGen, conn *quic.Conn, stream *quic.S
 	// are upgraded too. What a bound client never does is fall back to sending
 	// the token — that would let anything between them force the old handshake
 	// by dropping the new one. See network/quicbind.go.
+	source := controlSource(wrapped, "quic")
+	if signal == utils.SG_Chan && source.Limited() {
+		wrapped.Close()
+		return
+	}
 	bound := network.QUICProofMatches(conn, s.config.Token, token)
 	if !bound && !tokenMatches(token, s.config.Token) {
+		if signal == utils.SG_Chan {
+			source.Failed()
+		}
 		s.logger.Warnf("invalid security token received from %s — telling it so, rather than "+
 			"closing without a word, which reads to the client exactly like an old server", conn.RemoteAddr())
 		// wrapped, not the bare stream: it is what every other read and write

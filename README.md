@@ -17,6 +17,20 @@ with a separate systemd service per instance. The panel manages both engines.
 The original `cmd/client` and `cmd/server` are retained as the earlier prototype;
 they are not the entrypoint for the integrated product.
 
+See [connection security](docs/connection-security.md) for admission limits,
+authentication monitoring, the optional temporary block and Fail2Ban samples.
+
+### Prototype authentication
+
+Upgrade both prototype binaries together. Set `SOBER_TUNNEL_KEY` to the same
+64 hex characters on both hosts. Generate 32 random bytes once with
+`openssl rand -hex 32` and distribute the result through a secret manager.
+Use a unique key per pair. Anyone holding it can impersonate either endpoint
+and request forwarding to any TCP destination reachable by the server.
+The prototype requires mutual TLS 1.3 inside TCP, KCP and QUIC connections.
+Older unauthenticated peers cannot connect. Rotate the key by restarting both
+ends with a new value. The integrated engines do not use this variable.
+
 ## نصب از GitHub
 
 روی سرور Linux دارای systemd، با کاربر root اجرا کنید:

@@ -47,6 +47,7 @@ type loginLimiter struct {
 }
 
 var limiter = newLoginLimiter()
+var apiLimiter = newLoginLimiter()
 
 func newLoginLimiter() *loginLimiter {
 	return &loginLimiter{byIP: map[string]*loginAttempt{}}
@@ -63,7 +64,7 @@ func (l *loginLimiter) blocked(ip string) (bool, time.Duration) {
 	if a.isBlocked(time.Now()) {
 		return true, time.Until(a.until)
 	}
-	if !a.until.IsZero() {
+	if !a.until.IsZero() || time.Since(a.seen) >= loginBlockPeriod {
 		// The block ran out, so the slate is clean again.
 		delete(l.byIP, ip)
 	}
@@ -110,7 +111,7 @@ func (l *loginLimiter) attempt(ip string) (bool, time.Duration) {
 	if a.isBlocked(now) {
 		return false, a.until.Sub(now)
 	}
-	if !a.until.IsZero() {
+	if !a.until.IsZero() || now.Sub(a.seen) >= loginBlockPeriod {
 		*a = loginAttempt{} // the block ran out; a clean slate
 	}
 	a.fails++

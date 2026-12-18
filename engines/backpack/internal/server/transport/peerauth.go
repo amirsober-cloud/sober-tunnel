@@ -9,11 +9,19 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/security"
 	"github.com/backpack/backpack/internal/utils"
 	"github.com/backpack/backpack/internal/utils/network"
 	"github.com/gorilla/websocket"
 	"github.com/sirupsen/logrus"
 )
+
+func controlSource(conn net.Conn, label string) security.Peer {
+	if label == "udp" {
+		label = "udp-control"
+	}
+	return security.Source(conn.RemoteAddr().String(), conn.LocalAddr().String(), label)
+}
 
 // The server half of the plain transports' peer handshake (see
 // network/peerauth.go and docs/adr/0006-plain-transports-prove-both-ends.md).
@@ -25,6 +33,9 @@ import (
 func admitAuthClaim(conn net.Conn, guard *network.PeerGuard, label, hello string, log *logrus.Logger) (*network.PeerSession, bool) {
 	h, ok := network.DecodePeerHello(hello)
 	if !ok || !guard.Key().VerifyHello(h, label) {
+		if ok {
+			controlSource(conn, label).Failed()
+		}
 		log.Warnf("a control channel claim from %s did not prove the token — telling it so", conn.RemoteAddr())
 		refuseControl(conn, utils.RefusedAuth)
 		return nil, false
@@ -150,8 +161,18 @@ func (a wsPeerAuth) admit(r *http.Request) (adm wsAdmission, ok bool) {
 	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	switch {
 	case r.URL.Path == "/channel" && strings.HasPrefix(bearer, wsBearerHello):
+		var source security.Peer
+		if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+			source = security.Source(r.RemoteAddr, local.String(), "ws")
+			if source.Limited() {
+				return adm, false
+			}
+		}
 		h, good := network.DecodePeerHello(strings.TrimPrefix(bearer, wsBearerHello))
 		if !good || !a.guard.Key().VerifyHello(h, a.label) {
+			if good {
+				source.Failed()
+			}
 			return adm, false
 		}
 		reply, sess, err := a.guard.Key().Reply(h, a.label)

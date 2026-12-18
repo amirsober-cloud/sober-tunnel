@@ -1,9 +1,13 @@
 package securestream
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
+
+var ErrReplay = fmt.Errorf("%w: repeated handshake", ErrAuth)
+var ErrBadProof = fmt.Errorf("%w: invalid client proof", ErrAuth)
 
 // replayTTL is how long an accepted salt is remembered, measured on the egress's
 // OWN monotonic clock. It intentionally does not depend on the client's clock or
@@ -15,8 +19,14 @@ const replayTTL = 24 * time.Hour
 // total size is bounded to stay memory-safe under flooding.
 type ReplayFilter struct {
 	mu      sync.Mutex
-	seen    map[string]time.Time // salt -> expiry (server-local)
+	seen    map[string]int // salt -> latest ring slot
 	maxSize int
+	order   []replayEntry
+	oldest  int
+}
+type replayEntry struct {
+	key   string
+	until time.Time
 }
 
 // NewReplayFilter returns a filter bounded to roughly maxSize live entries.
@@ -25,7 +35,7 @@ func NewReplayFilter(maxSize int) *ReplayFilter {
 		maxSize = 50000
 	}
 	return &ReplayFilter{
-		seen:    make(map[string]time.Time),
+		seen:    make(map[string]int),
 		maxSize: maxSize,
 	}
 }
@@ -38,30 +48,27 @@ func (f *ReplayFilter) Accept(salt []byte) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if _, exists := f.seen[key]; exists {
+	now := time.Now()
+	if slot, exists := f.seen[key]; exists && now.Before(f.order[slot].until) {
 		return false
 	}
 
-	now := time.Now()
-	if len(f.seen) >= f.maxSize {
-		f.evict(now)
-	}
-	f.seen[key] = now.Add(replayTTL)
-	return true
-}
-
-// evict drops expired entries; if that is not enough, it clears the map wholesale
-// to enforce the hard size bound (fail-safe against flooding, at the cost of a
-// brief replay window for very old salts that are outside the auth window anyway).
-func (f *ReplayFilter) evict(now time.Time) {
-	for k, exp := range f.seen {
-		if now.After(exp) {
-			delete(f.seen, k)
+	// Evict just the oldest entry. An expired key may have been accepted
+	// again before its old slot was recycled.
+	entry := replayEntry{key, now.Add(replayTTL)}
+	if len(f.order) == f.maxSize {
+		old := f.order[f.oldest]
+		if f.seen[old.key] == f.oldest {
+			delete(f.seen, old.key)
 		}
+		f.seen[key] = f.oldest
+		f.order[f.oldest] = entry
+		f.oldest = (f.oldest + 1) % f.maxSize
+	} else {
+		f.seen[key] = len(f.order)
+		f.order = append(f.order, entry)
 	}
-	if len(f.seen) >= f.maxSize {
-		f.seen = make(map[string]time.Time)
-	}
+	return true
 }
 
 // saltKey turns the raw salt bytes into a map key. Salts are already

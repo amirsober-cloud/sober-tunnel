@@ -1,0 +1,5 @@
+2026/12/18 08:00:00 sober_security event=auth_failed src_ip=192.0.2.1 local_port=9000 realm=tcp
+2026/12/18 08:00:01 sober_security event=auth_failed src_ip=2001:db8::2 local_port=9000 realm=camouflage
+2026/12/18 08:00:02 sober_security event=replay_detected src_ip=192.0.2.1 local_port=9000 realm=tcp
+2026/12/18 08:00:03 sober_security event=auth_failed src_ip=192.0.2.1 local_port=9010 realm=tcp
+2026/12/18 08:00:04 sober_security event=unverified_peer src_ip=192.0.2.1 local_port=9000 realm=kcp

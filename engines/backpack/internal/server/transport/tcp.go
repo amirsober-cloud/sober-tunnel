@@ -303,6 +303,11 @@ func (s *TcpTransport) admitTunnelConn(g *tcpGen, raw net.Conn) {
 // admitControlChannel verifies a peer claiming the control channel, answers it,
 // and offers it as the candidate for channelHandshake to publish.
 func (s *TcpTransport) admitControlChannel(g *tcpGen, conn net.Conn, ann announcement) {
+	source := controlSource(conn, "tcp")
+	if source.Limited() {
+		conn.Close()
+		return
+	}
 	// Plain TCP carries no mux sessions, so there is no version to settle: 0
 	// tells the client there is nothing to apply.
 	var ack, nonce string
@@ -322,6 +327,7 @@ func (s *TcpTransport) admitControlChannel(g *tcpGen, conn net.Conn, ann announc
 			return
 		}
 		if !tokenMatches(ann.payload, s.config.Token) {
+			source.Failed()
 			s.logger.Warnf("invalid security token received from %s — telling it so, rather than "+
 				"closing without a word, which reads to the client exactly like an old server", conn.RemoteAddr())
 			refuseControl(conn, utils.RefusedBadToken)

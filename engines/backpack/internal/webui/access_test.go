@@ -379,8 +379,8 @@ func TestIssuingOverTheAPIReturnsTheSecretOnce(t *testing.T) {
 // The seam is the same one everything else is authorised at: guard.
 func TestGuessingATokenIsRateLimited(t *testing.T) {
 	isolateAccess(t)
-	limiter.reset("192.0.2.1")
-	t.Cleanup(func() { limiter.reset("192.0.2.1") })
+	apiLimiter.reset("192.0.2.1")
+	t.Cleanup(func() { apiLimiter.reset("192.0.2.1") })
 
 	s := &server{sessions: newSessionStore()}
 	var ran bool
@@ -419,6 +419,11 @@ func TestACorrectTokenClearsTheFailureCount(t *testing.T) {
 	isolateAccess(t)
 	limiter.reset("192.0.2.2")
 	t.Cleanup(func() { limiter.reset("192.0.2.2") })
+	apiLimiter.reset("192.0.2.2")
+	t.Cleanup(func() { apiLimiter.reset("192.0.2.2") })
+	for i := 0; i < loginMaxFails; i++ {
+		limiter.fail("192.0.2.2")
+	}
 
 	secret, _, err := IssueToken("prometheus", ScopeRead, time.Hour)
 	if err != nil {
@@ -441,6 +446,9 @@ func TestACorrectTokenClearsTheFailureCount(t *testing.T) {
 	if code := send(secret); code != http.StatusOK {
 		t.Fatalf("a correct token answered %d", code)
 	}
+	if blocked, _ := limiter.blocked("192.0.2.2"); !blocked {
+		t.Fatal("API request reset browser login failures")
+	}
 	// The slate is clean, so the next few wrong ones are ordinary refusals
 	// again rather than a lockout.
 	for i := 0; i < loginMaxFails-1; i++ {
@@ -454,8 +462,8 @@ func TestACorrectTokenClearsTheFailureCount(t *testing.T) {
 // cookie is not the thing being guarded against here.
 func TestAValidSessionIsNotBlockedByTokenGuesses(t *testing.T) {
 	isolateAccess(t)
-	limiter.reset("192.0.2.3")
-	t.Cleanup(func() { limiter.reset("192.0.2.3") })
+	apiLimiter.reset("192.0.2.3")
+	t.Cleanup(func() { apiLimiter.reset("192.0.2.3") })
 
 	s := &server{sessions: newSessionStore()}
 	var ran bool

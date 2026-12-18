@@ -12,8 +12,7 @@ package manage
 import (
 	"archive/tar"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -105,12 +104,6 @@ func relayExposedPort(ports []string, token string) string {
 		}
 	}
 	return ""
-}
-
-// source is one way to reach GitHub: a name to log and the client to use.
-type source struct {
-	name   string
-	client *http.Client
 }
 
 // sources returns the ordered download paths: direct, then the tunnel relay.
@@ -319,47 +312,6 @@ func pickTag(body string, beta bool) string {
 	return best
 }
 
-// downloadAsset fetches the release tar.gz for this architecture into destDir
-// and returns its path. Sources are tried in order.
-func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
-	asset := app.AssetName()
-	url := fmt.Sprintf("%s/releases/download/%s/%s", repoURL(), tag, asset)
-
-	if err := os.MkdirAll(destDir, 0755); err != nil {
-		return "", err
-	}
-	dest := filepath.Join(destDir, asset)
-
-	var lastErr error = fmt.Errorf("no source reachable")
-	for _, s := range sources(3 * time.Minute) {
-		logf("Downloading " + asset + " via " + s.name + "...")
-		resp, err := s.client.Get(url)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			lastErr = fmt.Errorf("%s returned status %d", s.name, resp.StatusCode)
-			continue
-		}
-		f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
-		if err != nil {
-			resp.Body.Close()
-			return "", err
-		}
-		_, err = io.Copy(f, resp.Body)
-		resp.Body.Close()
-		f.Close()
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		return dest, nil
-	}
-	return "", fmt.Errorf("could not download %s: %v", asset, lastErr)
-}
-
 // fetchChecksums downloads the SHA256SUMS published with a release and returns
 // the expected hash for one asset. An empty hash with no error means the
 // release simply does not publish checksums.
@@ -409,25 +361,6 @@ func hashFor(sums, asset string) string {
 		}
 	}
 	return ""
-}
-
-// verifyChecksum confirms a downloaded file hashes to want.
-func verifyChecksum(path, want string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return err
-	}
-	got := hex.EncodeToString(h.Sum(nil))
-	if !strings.EqualFold(got, want) {
-		return fmt.Errorf("checksum mismatch — expected %s, got %s", want, got)
-	}
-	return nil
 }
 
 // extractBinary pulls the `backpack` executable out of the release archive and
@@ -540,11 +473,6 @@ func ApplyUpdate(logf func(string)) error {
 		return nil
 	}
 
-	archive, err := downloadAsset(tag, app.InstallDir, logf)
-	if err != nil {
-		return err
-	}
-
 	// Confirm the archive is the file the release actually publishes before it
 	// replaces the binary that runs every tunnel on this machine.
 	//
@@ -554,36 +482,39 @@ func ApplyUpdate(logf func(string)) error {
 	// runs as root. Declining to install is recoverable — the offline install in
 	// the README always works — while installing an archive nobody vouched for
 	// is not.
-	sums, want, cerr := fetchChecksums(tag, filepath.Base(archive))
+	asset := app.AssetName()
+	sums, want, cerr := fetchChecksums(tag, asset)
 	if cerr != nil {
-		os.Remove(archive)
 		return fmt.Errorf("could not fetch the checksum list for %s, so the download cannot be "+
 			"verified: %w\nInstall offline instead — see the README", tag, cerr)
 	}
 	if want == "" {
-		os.Remove(archive)
 		return fmt.Errorf("release %s publishes no checksum for %s, so the download cannot be "+
-			"verified\nInstall offline instead — see the README", tag, filepath.Base(archive))
+			"verified\nInstall offline instead — see the README", tag, asset)
 	}
 	// The signature first, because it is what says the list itself is the
 	// publisher's. Verifying the archive against a list nobody vouched for is
 	// the check this closes — see releasesig.go.
 	if serr := verifyChecksumSignature(tag, sums); serr != nil {
-		os.Remove(archive)
 		return serr
 	}
-	if verr := verifyChecksum(archive, want); verr != nil {
-		os.Remove(archive)
-		return fmt.Errorf("the downloaded release failed verification: %w", verr)
+	const downloadTimeout = 30 * time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
+	defer cancel()
+	d := assetDownloader{
+		routes:  sources(downloadTimeout),
+		idle:    time.Minute,
+		backoff: time.Second,
+		limit:   maxUpdateUpload,
+		logf:    logf,
 	}
-	if releasesAreSigned() {
-		logf("Signature and checksum verified.")
-	} else {
-		// Said plainly rather than left as "verified": a checksum that arrived
-		// beside the thing it describes proves the download is intact, not that
-		// it is the publisher's.
-		logf("Checksum verified (this build pins no release key, so the checksum list itself is unverified).")
+	url := fmt.Sprintf("%s/releases/download/%s/%s", repoURL(), tag, asset)
+	archive, err := d.fetch(ctx, app.InstallDir, url, asset, want)
+	if err != nil {
+		return fmt.Errorf("could not download %s: %w", asset, err)
 	}
+	defer os.Remove(archive)
+	logf("Signature and checksum verified.")
 
 	// Snapshot BEFORE touching anything, so we can always get back.
 	logf("Taking a safety snapshot...")

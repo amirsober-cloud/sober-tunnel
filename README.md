@@ -114,6 +114,11 @@ BackPack/Camouflage deployments, SSH settings, or firewall rules automatically.
 From v0.2.2, release builds and the build scripts embed this distribution's
 public key from `docs/release-public-key.txt`. Menu **8 → Check For Updates**
 verifies the release's Ed25519 signature and archive checksum before installation.
+The archive download allows 30 minutes overall and retries up to five times
+after a network error or 60 seconds without progress. It alternates direct
+and relay routes when both are available. An explicitly selected relay stays
+in use. If retries run out, run Check For Updates again to resume the same
+signed archive. Servers that ignore byte ranges cause a fresh download.
 Versions through v0.2.1 lack this key: run the one-line installer once to upgrade
 them, then reopen `sudo sober-tunnel`. Future updates work from menu 8.
 Offline installation from your own build remains available. A release archive must

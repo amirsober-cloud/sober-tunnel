@@ -119,6 +119,58 @@ function summarise(root, { tg, ses, ab, upd, cert }) {
   }
 }
 
+function securityDashboard(pane) {
+  if (!pane) return;
+  const host = el('div', { class: 'grp2 security-report' });
+  host.innerHTML = `<div class="gl2">Security dashboard</div>
+    <div class="arow"><div class="tx"><b>Local server</b>
+      <span>Tunnel events and Fail2Ban · Read only</span></div>
+      <button type="button" class="btn2">View report</button></div>
+    <div aria-live="polite"></div>
+    <details><summary>Protection defaults</summary>
+      <p class="hint">Tunnel monitoring records a threshold after 10 failed proofs in 60 seconds.
+      Throttling and blocking are optional and last 60 seconds. Service overrides are not shown.</p>
+      <p class="hint">Camouflage allows 256 pending handshakes, 128 per IP and 128 decoys.
+      Its replay history holds up to 50,000 entries for up to 24 hours.</p>
+      <p class="hint">BackPack admission allows 1,024 pending handshakes, 128 per host and a separate
+      reserve of 512 for returning hosts. Panel and API limits are separate.</p>
+    </details>`;
+  pane.insertBefore(host, pane.querySelector('.grp2'));
+  const button = host.querySelector('button');
+  const output = host.querySelector('[aria-live]');
+  const labels = {
+    auth_failed: 'Failed proof', replay_detected: 'Replay', temporary_block: 'Temporary block',
+    failure_threshold: 'Failure threshold', auth_throttled: 'Throttled', unverified_peer: 'Unverified peer'
+  };
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    button.textContent = 'Reading…';
+    try {
+      const r = await api.securityReport();
+      const cards = values => `<div class="security-counts">${values.map(([label, count]) =>
+        `<div><b>${esc(count ?? 'N/A')}</b><span>${esc(label)}</span></div>`).join('')}</div>`;
+      const events = r.recent.map(x => `<div class="arow"><div class="tx">
+        <b>${esc(labels[x.event] || x.event)} · ${esc(x.ip)}</b>
+        <span>${esc(x.last)} UTC · ${esc(x.realm)} · port ${esc(x.port)}</span>
+        </div><strong>×${esc(x.count)}</strong></div>`).join('');
+      output.innerHTML = `<p class="hint">Checked ${esc(r.checked)} UTC · Cached for 15 seconds</p>
+        ${r.journalOK ? cards([['Failed proofs', r.failures], ['Replays', r.replays], ['Block events', r.blocks]]) +
+          '<p class="hint">Up to 1,000 tunnel log entries from the last 24 hours. Event logging is rate limited.</p>' +
+          (events ? `<details open><summary>Recent events by source</summary><div class="security-events">${events}</div></details>`
+          : '<p class="hint">No matching events in this sample.</p>')
+        : '<p class="hint">Tunnel journal unavailable or timed out.</p>'}
+        <div class="gl2">Fail2Ban · Currently banned IPs</div>
+        ${cards(r.jails.map(j => [j.name, j.banned]))}
+        <p class="hint">N/A means the jail is missing or could not be read.</p>`;
+    } catch {
+      output.textContent = 'Could not load the security report. Try again.';
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Refresh';
+    }
+  });
+}
+
 export function settingsView(ctx) {
   openScreen('settings', {
     pick: '.dlg',
@@ -151,6 +203,7 @@ export function settingsView(ctx) {
          to be saved at all, and pressing Save under Telegram with a port typed
          in would have moved the panel. Panes are how they are told apart. */
       const inPane = k => root.querySelector(`[data-p="${k}"]`);
+      securityDashboard(inPane('security'));
       const byTextIn = (k, re) => {
         const pane = inPane(k);
         return pane ? [...pane.querySelectorAll('button')].filter(b => re.test(b.textContent.trim())) : [];

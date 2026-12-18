@@ -365,3 +365,12 @@ body[data-t="light"]{
   .dlg.set .srchbar{padding:10px 14px}
   .dlg.set .srchbar .cnt3{display:none}
 }
+.security-report .security-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}
+.security-report .security-counts div{background:var(--sunk);border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.security-report .security-counts b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.security-report .security-counts span{color:var(--dim);font-size:11px}
+.security-report summary{cursor:pointer;font-size:13px;font-weight:600;padding:10px 0}
+.security-report .security-events{max-height:270px;overflow:auto;overflow-wrap:anywhere}
+.security-report .security-events .tx{min-width:0}
+.security-report .security-events strong{font-size:12px}
+.security-report [aria-live]{font-size:13px}

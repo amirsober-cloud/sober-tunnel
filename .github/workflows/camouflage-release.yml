@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.4.18"]
+    tags: ["v0.4.19"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.4.18
+        default: v0.4.19
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Bounds pending tunnel handshakes, preserves recent Camouflage replay records at capacity, separates panel and API login limits, and improves secret redaction. Tunnel failure monitoring is on by default. Temporary blocking and Fail2Ban are opt-in. See [connection security](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_VERSION/docs/connection-security.md) for limits and configuration. Updating restarts services and can briefly interrupt traffic. The separate prototype now requires both peers to upgrade together and set SOBER_TUNNEL_KEY. Signed Linux amd64 and arm64 packages are included."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "View local tunnel events and Fail2Ban counts on demand in Settings → Security or the terminal Web Panel menu. The [security dashboard](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_VERSION/docs/connection-security.md) is read-only. After installing this version, future updates can resume interrupted downloads, retry stalled transfers and show progress. Upgrading to this release still uses your current downloader and briefly restarts services. Signed Linux amd64 and arm64 packages are included."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

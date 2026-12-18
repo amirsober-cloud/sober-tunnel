@@ -25,6 +25,7 @@ var adminRoutes = []struct{ method, path string }{
 	{"POST", "/api/password"},
 	{"POST", "/api/totp"},
 	{"GET", "/api/sessions"},
+	{"GET", "/api/security-report"},
 	{"POST", "/api/sessions"},
 	{"GET", "/api/backup/export"},
 	{"POST", "/api/backup/import"},

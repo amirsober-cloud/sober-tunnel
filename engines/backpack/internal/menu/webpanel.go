@@ -57,6 +57,7 @@ func webPanelMenu() {
 			{Title: "Two-Factor Sign-In", Desc: twoFactorDesc()},
 			{Title: "Restart Panel", Desc: "starts it when stopped"},
 			{Title: "Stop Panel", Desc: "disable the web UI"},
+			{Title: "Security Dashboard", Desc: "local tunnel events and Fail2Ban"},
 		})
 		switch idx {
 		case 0:
@@ -93,10 +94,44 @@ func webPanelMenu() {
 				tui.Success("Panel Stopped.")
 			}
 			tui.PressEnter()
+		case 8:
+			securityDashboard()
 		default:
 			return
 		}
 	}
+}
+
+func securityDashboard() {
+	tui.Clear()
+	tui.Title("Security Dashboard")
+	r := manage.SecurityReport()
+	tui.Info("Local server | " + r.Checked + " UTC | Read only")
+	tui.Info("Up to 1,000 tunnel log entries from the last 24 hours. Event logging is rate limited.")
+	tui.Rule()
+	if !r.JournalOK {
+		tui.Warn("Tunnel journal unavailable or timed out.")
+	} else {
+		fmt.Printf("  Failed proofs %d    Replays %d    Temporary block events %d\n", r.Failures, r.Replays, r.Blocks)
+		if len(r.Recent) == 0 {
+			tui.Info("No matching events in this sample.")
+		}
+		for _, entry := range r.Recent {
+			fmt.Printf("  %s UTC  %s x%d  %s  %s/%d\n", entry.Last, entry.Event, entry.Count, entry.IP, entry.Realm, entry.Port)
+		}
+	}
+	tui.Rule()
+	tui.Info("Fail2Ban | Currently banned addresses")
+	for _, j := range r.Jails {
+		count := "Unavailable"
+		if j.Banned != nil {
+			count = strconv.Itoa(*j.Banned)
+		}
+		fmt.Printf("  %-16s %s\n", j.Name, count)
+	}
+	tui.Info("Tunnel defaults: monitor only, 10 failures in 60s. Optional throttle or block lasts 60s.")
+	tui.Info("Camouflage: 256 pending handshakes, 128 per IP. Replay history: up to 50,000 entries / 24h.")
+	tui.PressEnter()
 }
 
 // panelPathDesc is the menu line for the panel's path.

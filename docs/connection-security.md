@@ -24,6 +24,20 @@ Camouflage remembers the last 50,000 accepted nonces and salts per process
 for up to 24 hours. Capacity replaces the oldest record. Restart clears the
 history. Replays produce a separate event and never count as a bad password.
 
+## Local security dashboard
+
+In the web panel, open **Settings → Security → Security dashboard → View report**.
+The terminal path is **Web Panel → Security Dashboard**. Only panel admins
+can fetch the report. It reads the local server on demand and shares results
+for 15 seconds. The dashboard does not change policy or firewall rules.
+
+The report samples up to 1,000 recent tunnel and mimic journal entries from
+the last 24 hours. It groups the latest 20 combinations of address, event,
+protocol and port. Times are UTC. A block event records a past decision.
+Only the separate Fail2Ban counts refer to currently banned addresses.
+Unavailable counts mean a jail is missing or could not be queried.
+Log sampling and rate limits can hide events, especially on busy servers.
+
 ## Choosing the policy
 
 Set `SOBER_AUTH_MODE` in the relevant engine service environment before its

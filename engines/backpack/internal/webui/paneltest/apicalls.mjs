@@ -74,6 +74,7 @@ const samples = {
   confHistory: [['t1']], confRestore: [['t1', 1790000000]],
   backupImport: [[new Blob(['{}'])]], autoBackup: [[]], setAutoBackup: [[true], [false]],
   sessions: [[]], sessionRevoke: [['s1']], sessionRevokeOthers: [[]],
+  securityReport: [[]],
   setPassword: [[{ password: 'a-new-password' }]],
   totp: [[]], totpStart: [[]], totpConfirm: [['123456']], totpDisable: [['pw']], totpRecovery: [['pw']],
   setPanelPort: [['8443']], panelCertRead: [[]],

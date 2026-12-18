@@ -9,6 +9,16 @@ import (
 	"github.com/backpack/backpack/internal/manage"
 )
 
+func (s *server) handleSecurityReport(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "GET required", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, manage.SecurityReport())
+}
+
 // --- login rate limiting -----------------------------------------------------
 
 // A wrong password already costs a one-second delay; this adds a ceiling: five

@@ -62,7 +62,7 @@ The [sample jail](../configs/fail2ban/jail.d/sober-tunnel.conf) is disabled.
 It targets one TCP listener. Route only raw security lines from that trusted
 service into a root-controlled log with rotation. The sample path is
 `/var/log/sober-tunnel-security.log`. The application does not create that file.
-Match both port settings in the jail to the listener. Copy the filter and jail
+Set the port in both the filter and the jail to the listener port. Copy them
 to the corresponding Fail2Ban directories and test the actual log before
 enabling. The sample filter ignores QUIC, diagnostic events and replay events.
 Firewall bans may affect every user of the address including established

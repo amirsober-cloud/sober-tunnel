@@ -1,0 +1,25 @@
+name: Fail2Ban filter
+on:
+  push:
+    branches: [main]
+    paths: ['configs/fail2ban/**', 'engines/camouflage/security/**', '.github/workflows/filter-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y fail2ban
+      - name: Check IPv4, IPv6 and ignored events
+        shell: bash
+        run: |
+          filter=configs/fail2ban/filter.d/sober-tunnel.conf
+          head -2 configs/fail2ban/samples.log > /tmp/positive.log
+          tail -3 configs/fail2ban/samples.log > /tmp/negative.log
+          fail2ban-regex --print-all-missed /tmp/positive.log "$filter" | tee /tmp/positive
+          grep -F '2 matched, 0 missed' /tmp/positive
+          fail2ban-regex --print-all-matched /tmp/negative.log "$filter" | tee /tmp/negative
+          grep -F '0 matched, 3 missed' /tmp/negative

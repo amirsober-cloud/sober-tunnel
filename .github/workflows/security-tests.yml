@@ -2,7 +2,7 @@ name: Tunnel security tests
 on:
   push:
     branches: [main]
-    paths: ['**.go', 'configs/fail2ban/**', '.github/workflows/security-tests.yml']
+    paths: ['**.go', '.github/workflows/security-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,13 +19,8 @@ jobs:
             go.work.sum
             engines/backpack/go.sum
             engines/camouflage/go.sum
-      - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison fail2ban
-      - name: Check optional filter against positive and negative samples
-        run: |
-          fail2ban-regex --print-all-missed configs/fail2ban/samples.log configs/fail2ban/filter.d/sober-tunnel.conf | tee /tmp/filter-result
-          grep -Eq '2 matched, 3 missed' /tmp/filter-result
+      - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
       - name: Check concurrent admission, replay and authentication
-        if: always()
         run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/backpack/internal/utils/acceptloop
       - name: Run all three modules
         if: always()

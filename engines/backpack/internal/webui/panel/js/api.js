@@ -368,7 +368,7 @@ export const linkApply = (link, name = '') => post('/api/tunnel/link/apply', { l
 export const nativeOptions  = kind => get('/api/native/options' + (kind ? '?kind=' + encodeURIComponent(kind) : ''));
 export const nativeCreate   = payload => post('/api/native/create', payload);
 export const pathdiag = () => get('/api/pathdiag');
-export const pathdiagStart = (host, port) => post('/api/pathdiag/start', { host, port });
+export const pathdiagStart = (host, port) => post('/api/pathdiag/start', { host, port: String(port ?? '') });
 
 export const connTestHistory = () => get('/api/conntest/history');
 export const report = (mask = true) => get('/api/report?mask=' + (mask ? '1' : '0'));

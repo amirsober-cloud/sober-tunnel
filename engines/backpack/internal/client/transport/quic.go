@@ -117,6 +117,17 @@ func (c *QuicTransport) Restart() {
 	}, nil, c.Start)
 }
 
+// Bound stream-credit waits independently of the connection lifetime. An
+// established peer may keep answering pings without admitting another stream.
+func openQUICStream(ctx context.Context, timeout time.Duration, open func(context.Context) (*quic.Stream, error)) (*quic.Stream, error) {
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	attempt, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return open(attempt)
+}
+
 func (c *QuicTransport) channelDialer() {
 	c.logger.Info("attempting to establish a new quic control channel connection...")
 
@@ -145,7 +156,7 @@ func (c *QuicTransport) channelDialer() {
 				continue
 			}
 
-			stream, err := conn.OpenStreamSync(c.state.Ctx())
+			stream, err := openQUICStream(c.state.Ctx(), c.config.DialTimeOut, conn.OpenStreamSync)
 			if err != nil {
 				c.logger.Errorf("failed to open control stream: %v", err)
 				_ = conn.CloseWithError(0, "control open failed")
@@ -294,7 +305,7 @@ func (c *QuicTransport) tunnelDialer() {
 		return
 	}
 
-	stream, err := qc.OpenStreamSync(c.state.Ctx())
+	stream, err := openQUICStream(c.state.Ctx(), c.config.DialTimeOut, qc.OpenStreamSync)
 	if err != nil {
 		c.logger.Errorf("failed to open tunnel stream: %v", err)
 		return

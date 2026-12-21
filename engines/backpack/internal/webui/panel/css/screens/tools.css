@@ -624,3 +624,12 @@ body[data-t="light"] .panel .tm-body{background:#fbfbfb}
 .panel .active .path-track i:before,.panel .active .path-track i:after{background:var(--ac)}
 .panel .path-track i:before{left:0}
 .panel .path-track i:after{right:0}
+
+#mgPorts { padding: 18px; min-width: 0; margin-block: 16px; }
+#mgPorts p { font-size: .86rem; opacity: .8; margin: 12px 0; }
+#mgPorts .pa-controls:not([hidden]) { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+#mgPorts input[type=search] { padding:9px; color:inherit; background:transparent; border:1px solid currentColor; border-radius:8px; width:min(100%, 300px); }
+#mgPorts .pa-scroll { overflow:auto; max-height:26rem; }
+#mgPorts table { width:100%; text-align:start; font-size:.84rem; }
+#mgPorts :is(th,td) { padding:8px; text-align:start; vertical-align:top; }
+#mgPorts .pa-review td:last-child { font-weight:700; background:rgba(225,150,20,.18); }

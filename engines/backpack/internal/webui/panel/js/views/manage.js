@@ -1,3 +1,4 @@
+import { mountPorts } from '../lib/portAudit.js';
 import { mountInsight } from '../lib/insight.js';
 /* Manage — three of the menu's Manage tools, on one page.
  *
@@ -221,9 +222,11 @@ export function manageView(ctx) {
   view.innerHTML = `<div class="tl-page mg">
     <div class="sech2 tl-head"><h2>Manage</h2><span class="sp"></span></div>
     <p class="tl-sub">The machine-level tools from the menu's Manage screen, each where you can see what it is doing.</p>
+    <section class="tl-card" id="mgPorts"></section>
     <div class="mg-grid mg-insight" id="mgInsight"></div>
     <div class="mg-grid" id="mgGrid"><div class="tl-card tl-loading">Reading this server…</div></div>
   </div>`;
+  mountPorts($('#mgPorts', view));
   mountInsight($('#mgInsight', view));
   const grid = $('#mgGrid', view);
   let st = null, test = null, skew = 0, tick = null, reading = false;

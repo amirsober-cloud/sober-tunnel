@@ -88,6 +88,7 @@ func TestReplenishNotBlockedByDrainers(t *testing.T) {
 
 	np.evaluateHealthAndScale() // should replenish active pipes despite the 3 drainers
 
+	waitReplenish(t, np)
 	active := 0
 	for _, s := range np.sessions {
 		if s.IsActive() {
@@ -130,6 +131,7 @@ func TestReplenishEvictsDrainersAtCap(t *testing.T) {
 
 	np.evaluateHealthAndScale()
 
+	waitReplenish(t, np)
 	active, total := 0, len(np.sessions)
 	for _, s := range np.sessions {
 		if s.IsActive() {
@@ -142,4 +144,19 @@ func TestReplenishEvictsDrainersAtCap(t *testing.T) {
 	if total > cap {
 		t.Fatalf("total sessions %d exceeded the cap %d", total, cap)
 	}
+}
+func waitReplenish(t *testing.T, np *NodePool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for np.dialing.Load() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("dial timeout")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Cleanup(func() {
+		for _, s := range np.sessions {
+			s.Close()
+		}
+	})
 }

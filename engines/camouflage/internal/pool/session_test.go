@@ -86,7 +86,7 @@ func TestChaosLimitBounds(t *testing.T) {
 // TestGetAndResetBytes verifies the atomic byte counter fetch-and-reset.
 func TestGetAndResetBytes(t *testing.T) {
 	s := &YamuxSession{}
-	s.bytesTransferred = 4096
+	s.bytesTransferred.Store(4096)
 	if got := s.GetAndResetBytes(); got != 4096 {
 		t.Fatalf("GetAndResetBytes = %d, want 4096", got)
 	}
@@ -124,7 +124,7 @@ func TestLargeWriteAccountsForEveryByte(t *testing.T) {
 	if time.Since(start) < 150*time.Millisecond {
 		t.Fatal("large write bypassed sustained rate cap")
 	}
-	if ys.cumulativeBytes != 12 {
+	if ys.cumulativeBytes.Load() != 12 {
 		t.Fatal("incorrect transferred byte count")
 	}
 }

@@ -12,14 +12,64 @@ go run ./tools/configref > docs/config-reference.md
 The prose pages under `docs/` explain what to *use* these for and which of
 them both ends have to agree on. This says what exists.
 
+## AWGConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `accept_udp` | `bool` | AcceptUDP also forwards UDP on the configured ports. |
+| `address` | `string` | Address is this endpoint's unicast host prefix (/32 or /128). |
+| `bandwidth_mbps` | `int` | BandwidthMbps limits forwarded traffic, independent of routed IP traffic. |
+| `endpoint` | `string` | Endpoint is the listener's literal public IP:UDP-port on the dialling side. |
+| `interface` | `string` | Interface is the new exclusive bpawg-prefixed TUN interface. |
+| `keepalive` | `int` | Keepalive is the persistent keepalive period in seconds (0..120). |
+| `listen_port` | `int` | ListenPort is the public UDP port (nonzero for a listener). |
+| `max_connections` | `int` | MaxConnections bounds forwarded connections (zero is unlimited). |
+| `mtu` | `int` | MTU is the TUN MTU, validated with the worst-case outer IPv6 overhead. |
+| `obfuscation` | `AWGObfuscation` | Obfuscation contains the paired protocol header and padding parameters. |
+| `peer_address` | `string` | PeerAddress is the peer's unicast host prefix; the only installed route. |
+| `peer_public_key` | `string` | PeerPublicKey is the paired endpoint's public X25519 identity. |
+| `peer_setup_key` | `string` | PeerSetupKey is the generated peer identity kept only by a pair's creator for regenerating its setup link. It never appears in generic API JSON. |
+| `ports` | `[]string` | Ports are optional mappings through the peer host route, including TCP. |
+| `preshared_key` | `string` | PresharedKey is the independent shared 32-byte PSK. |
+| `private_key` | `string` | PrivateKey is this machine's canonical base64 X25519 private identity. |
+
+## AWGObfuscation
+
+| Key | Type | Description |
+|---|---|---|
+| `content_padding` | `int` | ContentPadding bounds extra data padding to fit the outer MTU budget. |
+| `h1` | `string` | H1 is the disjoint initiation header range. |
+| `h2` | `string` | H2 is the disjoint response header range. |
+| `h3` | `string` | H3 is the disjoint cookie header range. |
+| `h4` | `string` | H4 is the disjoint data header range. |
+| `header_protection_key` | `string` | HeaderProtectionKey is a canonical base64 shared 32-byte header key. |
+| `junk_count` | `int` | JunkCount is the bounded number of junk packets before a handshake. |
+| `junk_max` | `int` | JunkMax is the maximum junk packet length. |
+| `junk_min` | `int` | JunkMin is the minimum junk packet length. |
+| `s1` | `int` | S1 is initiation packet padding. |
+| `s2` | `int` | S2 is response packet padding. |
+| `s3` | `int` | S3 is cookie packet padding. |
+| `s4` | `int` | S4 is data packet padding. |
+
 ## Config
 
 | Key | Type | Description |
 |---|---|---|
+| `awg` | `AWGConfig` | AWG selects the independent AmneziaWG engine. |
 | `client` | `ClientConfig` | Client is the reverse tunnel's kharej end: it dials the server and delivers each connection to the service behind it. |
 | `direct` | `LegacyDirectConfig` | Direct is the [direct] stream tunnel, removed in v2.0.0. It is read only so that such a file is recognised and refused by name rather than read as empty; see config/legacydirect.go. |
+| `kernel` | `KernelConfig` | Kernel selects a Linux kernel tunnel method. |
 | `l3` | `L3Config` | L3 is a direct layer-3 tunnel, and is present only in a configuration that asks for one. It shares nothing with Server and Client: a file without an [l3] table leaves this zero, L3.Enabled() reads false, and the reverse tunnel runs exactly as it always has. See config/l3.go. |
 | `server` | `ServerConfig` | Server is the reverse tunnel's Iran end: it listens for the client and exposes the forwarded ports. Present only in a configuration that asks for one; the three engines are mutually exclusive. |
+
+## EncryptionConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `chameleon` | `[]string` | Chameleon is the covers "chameleon" picks among, each a cover alone (on the tunnel port) or cover:port (on a port of its own): see ChameleonCovers. Empty is every cover on the tunnel port. |
+| `encryption` | `string` | Encryption is "none" (or empty), "stealth", "stealth+", "shadow", "scrap", "sudoku", "ledger", "tide" or "chameleon". See EncryptionModes for which transport carries which. |
+| `shadow_sni` | `string` | ShadowSNI is the real site whose TLS handshake "shadow" borrows: the kharej names it in its ClientHello, the Iran server relays the handshake to it, so a probe sees that site's own certificate. |
+| `splash` | `bool` | Splash pads the first records of every connection to random sizes, so the handshake of whatever runs inside the tunnel cannot be read off the record lengths. Needs encrypted traffic: wss, wssmux, or an encryption. |
 
 ## KCP tuning
 
@@ -35,6 +85,27 @@ them both ends have to agree on. This says what exists.
 | `kcp_rcvwnd` | `int` | RcvWnd is the receive window in packets. |
 | `kcp_resend` | `int` | Resend is how many duplicate acknowledgements trigger a fast retransmit. |
 | `kcp_sndwnd` | `int` | SndWnd is the send window in packets. |
+
+## KernelConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `accept_udp` | `bool` | AcceptUDP enables UDP alongside TCP on forwarded ports. |
+| `bandwidth_mbps` | `int` | BandwidthMbps caps forwarded traffic in Mbit/s; zero is unlimited. |
+| `gre_ignore_df` | `*bool` | GREIgnoreDF overrides xgre's local DF policy. Unset means true on Iran and false on Kharej; a peer link recomputes its own end's default. |
+| `id` | `uint32` | ID is the shared GRE key for fou-gre and xgre; zero derives one from Token. xgre takes the full 32-bit range so it can join an existing peer. |
+| `interface` | `string` | Interface names the tunnel device; empty derives a name from the token. |
+| `local_addr` | `string` | LocalAddr is this endpoint's IPv4 underlay address. |
+| `local_ip` | `string` | LocalIP is this endpoint's tunnel address with its prefix length. |
+| `max_connections` | `int` | MaxConnections caps simultaneous forwarded connections; zero is unlimited. |
+| `method` | `string` | Method is fou-gre, xgre, gue-ipip, ipip or sit. |
+| `mtu` | `int` | MTU is the tunnel interface MTU; zero means 1380, or 1472 for xgre. |
+| `peer_ip` | `string` | PeerIP is the peer's tunnel address, without a prefix. |
+| `port` | `int` | Port is the UDP port for fou-gre and gue-ipip; zero means 5555. |
+| `ports` | `[]string` | Ports lists the Iran-side forwarded ports. |
+| `remote_addr` | `string` | RemoteAddr is the peer's IPv4 underlay address. |
+| `role` | `string` | Role is iran or kharej. It is independent of which end connects. |
+| `token` | `string` | Token is a random shared value of at least 24 characters. It derives the interface name and the GRE key; it does not encrypt anything. |
 
 ## LegacyDirectConfig
 
@@ -52,6 +123,13 @@ them both ends have to agree on. This says what exists.
 | `pck_flags` | `[]string` | PckFlags is the cycle of TCP flag combinations stamped on outgoing segments, one per packet, spelled as in tcpdump: ["PA"] is push+ack, the flags bulk data carries and the default. A longer cycle varies the pattern for a path that matches on it. Both ends may differ — each side only decides what it sends. |
 | `pck_gateway_mac` | `string` | PckGatewayMAC is the next hop's hardware address, used when frames are injected at the link layer. Empty means read it from the kernel's neighbour table, which is where it already is. Set it only where that lookup is wrong — some virtualised networks answer ARP with an address the hypervisor then rewrites. |
 | `pck_interface` | `string` | PckInterface pins the carrier to a named egress device. Empty — the normal case — lets the route to the peer choose, which is right on every host with one uplink and on most with several. |
+
+## SpeedConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `speed` | `string` | Speed is "none" (or empty) or "stripe": every tunnel connection is carried over several TCP sockets at once, its bytes cut into numbered pieces each socket takes as it has room for them, and put back in order at the other end. It helps where a route throttles each flow on its own or loses packets; on a clean path it changes little. tcp and tcpmux only, with any encryption but tide. |
+| `stripe_conns` | `int` | StripeConns is how many sockets the kharej opens for each tunnel connection under stripe: 2 to 32, 0 for 8. Iran takes what comes. |
 
 ## [client.naive]
 
@@ -285,4 +363,4 @@ them both ends have to agree on. This says what exists.
 
 ---
 
-*Generated from `config/` on 2026-12-11. Last verified against SoberLinkPack v0.4.19.*
+*Generated from `config/` on 2026-12-20. Last verified against SoberLinkPack v0.4.19.*

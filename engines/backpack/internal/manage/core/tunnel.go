@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -19,12 +20,13 @@ import (
 
 // Tunnel is a discovered tunnel derived from a config file on disk.
 type Tunnel struct {
-	Name      string
-	Role      string // "server" or "client"
-	Transport string
-	Addr      string   // bind_addr (server) or remote_addr (client)
-	Ports     []string // server only
-	Service   string
+	Encryption string
+	Name       string
+	Role       string // "server" or "client"
+	Transport  string
+	Addr       string   // bind_addr (server) or remote_addr (client)
+	Ports      []string // server only
+	Service    string
 
 	// Unrunnable says why this tunnel's config can no longer start, in the
 	// engine's own words; empty when it can. Set for the two kinds v2.0.0
@@ -64,11 +66,13 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 	case cfg.Server.BindAddr != "":
 		t.Role = "server"
 		t.Transport = string(cfg.Server.Transport)
+		t.Encryption = cfg.Server.EncryptionMode()
 		t.Addr = cfg.Server.BindAddr
 		t.Ports = cfg.Server.Ports
 	case cfg.Client.RemoteAddr != "":
 		t.Role = "client"
 		t.Transport = string(cfg.Client.Transport)
+		t.Encryption = cfg.Client.EncryptionMode()
 		t.Addr = cfg.Client.RemoteAddr
 	// A direct tunnel is listed on the same terms as a reverse tunnel, so it
 	// can be started, stopped, watched and deleted from the same menu.
@@ -76,6 +80,18 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 	// management screen, which is worse than not working: nothing would say
 	// why. The same holds for the two kinds that can no longer run — they
 	// are listed with the reason, so they can still be fixed or deleted.
+	case cfg.Kernel.Enabled():
+		t.Role = strings.ToLower(strings.TrimSpace(cfg.Kernel.Role))
+		t.Transport = "kernel/" + strings.ToLower(strings.TrimSpace(cfg.Kernel.Method))
+		t.Addr = cfg.Kernel.RemoteAddr
+		t.Ports = cfg.Kernel.Ports
+	case cfg.AWG.Enabled():
+		t.Role, t.Transport = "server", "awg"
+		t.Addr = ":" + strconv.Itoa(cfg.AWG.ListenPort)
+		if cfg.AWG.Endpoint != "" {
+			t.Role, t.Addr = "client", cfg.AWG.Endpoint
+		}
+		t.Ports = cfg.AWG.Ports
 	case cfg.L3.Enabled():
 		t.Role = L3Role(cfg.L3.Mode)
 		t.Transport = "l3/" + OrDefault(cfg.L3.Carrier, "udp")

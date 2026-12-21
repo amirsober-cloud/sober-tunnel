@@ -147,6 +147,9 @@ func (s *Server) startTransport(ctx context.Context, tr config.TransportType) ru
 	if s.guard == nil {
 		s.guard = network.NewPeerGuard(s.config.Token, s.config.PeerAuth, s.config.PeerPinPath)
 	}
+	if tr == config.TCPMUX && s.config.EncryptionConfig.Encrypted() {
+		return s.startPlain(ctx, tr, nil)
+	}
 	switch tr {
 	case config.TCP, config.STEALTH:
 		tcpConfig := &transport.TcpConfig{

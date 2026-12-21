@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"github.com/backpack/backpack/internal/plain/core"
 	"time"
 
 	"github.com/backpack/backpack/internal/utils"
@@ -195,6 +196,9 @@ func (c *Client) startTransport(ctx context.Context, tr config.TransportType, en
 		endpoints.SetReachProbe(network.TCPReach(2 * time.Second))
 	} else {
 		endpoints.SetReachProbe(nil)
+	}
+	if tr == config.TCPMUX && c.config.EncryptionConfig.Encrypted() {
+		return c.startPlain(ctx, tr, &core.Route{Endpoints: endpoints, Outbound: outbound}, nil)
 	}
 	switch tr {
 	case config.TCP, config.STEALTH:

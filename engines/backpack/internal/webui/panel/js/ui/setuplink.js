@@ -8,7 +8,10 @@
  */
 
 import { esc, copyText, flashCopied } from '../lib/dom.js';
-import { toast } from './toast.js';
+import { toast, oops } from './toast.js';
+import { askBox } from './confirm.js';
+import * as api from '../api.js';
+import * as store from '../store.js';
 
 const COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>';
 const TERM = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3"/><path d="M12.5 15H17"/></svg>';
@@ -25,16 +28,16 @@ export function setupLinkHTML(info) {
   const kharej = info.for === 'kharej';
   return `<div class="sl">
     <div class="sl-steps">
-      <span class="sl-side here"><b>This server</b><small>${info.kind === 'direct' ? 'direct' : 'reverse'} · built</small></span>
+      <span class="sl-side here"><b>This server</b><small>${esc(info.kind || 'reverse')} · built</small></span>
       <span class="sl-wire"><i></i></span>
       <span class="sl-side there"><b>${kharej ? 'Kharej' : 'Iran'}</b><small>build it with the ${kharej ? 'line' : 'link'} below</small></span>
     </div>
     ${kharej ? `
       <div class="sl-h"><b>On the kharej, as root</b><small>sober-tunnel already installed</small></div>
       ${line(TERM, info.apply, 'the command')}
-      <details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>The kharej has no sober-tunnel yet</summary>
+      ${info.install ? `<details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>The kharej has no sober-tunnel yet</summary>
         <p>Installs sober-tunnel and sets this tunnel up in one go.</p>
-        ${line(TERM, info.install, 'the install command')}</details>
+        ${line(TERM, info.install, 'the install command')}</details>` : `<div class="tl-note">Install the same Sober Tunnel build on both servers before applying this link.</div>`}
       <div class="sl-h"><b>Or paste the link</b><small>${esc(info.where)}</small></div>
       ${line(LINK, info.link, 'the link')}`
     : `<div class="sl-h"><b>On the Iran server</b><small>${esc(info.where)}</small></div>
@@ -46,7 +49,7 @@ export function setupLinkHTML(info) {
       : `<div class="tl-note wr">This server's public address could not be found, so the other side will ask for it.</div>`) : ''}
     <div class="tl-note">${info.gre
       ? 'Holds the GRE key and both addresses — send it only to the server it is for.'
-      : 'Holds the tunnel token — send it only to the server it is for.'}</div>
+      : 'Contains private tunnel settings — send it only to the server it is for.'}</div>
   </div>`;
 }
 
@@ -59,4 +62,22 @@ export function bindSetupLink(root) {
     flashCopied(b.querySelector('span') || b, ok);
     if (!ok) toast('The browser would not copy it — select the line and copy it by hand.', true);
   });
+}
+
+export async function applySetupLink(btn) {
+  const link = await askBox({
+    title: 'Set up from a link',
+    body: 'Paste the setup link from your other server. Applying it can create or update a tunnel and start its service. Only use a trusted link.',
+    label: 'Setup link', go: 'Apply link', icon: 'link',
+    check: v => !v.trim() && 'Paste a link first.',
+  });
+  if (!link) return;
+  btn.disabled = true;
+  try {
+    const out = await api.linkApply(link);
+    const active = out.Active ?? out.active;
+    toast(active ? 'Tunnel started.' : 'Configuration saved. Check the service log.', !active);
+    await store.refresh(); return true;
+  } catch (e) { oops(e); }
+  finally { btn.disabled = false; }
 }

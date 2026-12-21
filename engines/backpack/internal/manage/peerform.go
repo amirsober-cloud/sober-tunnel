@@ -50,7 +50,7 @@ func (f PeerForm) ToNewTunnel() NewTunnel {
 	if f.MuxVersion > 0 {
 		tune.sent["muxVersion"] = true
 	}
-	if f.Transport == "kcp" {
+	if f.Transport == "kcp" || (f.Transport == "xdi" && f.FECData > 0) {
 		// Zero on both is "off", and has to be carried as an answer.
 		tune.sent["kcpDataShards"], tune.sent["kcpParityShards"] = true, true
 	}

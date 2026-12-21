@@ -191,6 +191,7 @@ export const logs = async (name, end) => {
 };
 /* days is optional and the server clamps it to 30 — the store keeps a month of
    hourly buckets, and the endpoint answers a week unless asked for more. */
+export const usage = () => get('/api/usage');
 export const history = (name, days) =>
   get('/api/history?name=' + encodeURIComponent(name) + (days ? '&days=' + days : ''));
 
@@ -282,8 +283,8 @@ export const setChannel   = beta =>
 /* The Iran side of a test: start it, read how it is going, stop it. The kharej
    side is the one line the state carries in `command`. */
 export const connTest = () => get('/api/conntest');
-export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '' } = {}) =>
-  post('/api/conntest', new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6 }));
+export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '', only = [], mode = 'full' } = {}) =>
+  post('/api/conntest', new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6, only: only.join(','), mode }));
 export const connTestStop = () => post('/api/conntest', new URLSearchParams({ action: 'stop' }));
 
 /* ---- CLI: 3 Manage → Auto Refresh, Proxy, File Locations ------- */
@@ -362,3 +363,15 @@ export const tokenRevoke = name =>
 /* What has been done through this panel. Written by the authorisation guard,
    so an action cannot be permitted without being recorded. */
 export const audit = (limit = 200) => get(`/api/audit?limit=${limit}`);
+
+export const linkApply = (link, name = '') => post('/api/tunnel/link/apply', { link, name });
+export const nativeOptions  = kind => get('/api/native/options' + (kind ? '?kind=' + encodeURIComponent(kind) : ''));
+export const nativeCreate   = payload => post('/api/native/create', payload);
+export const pathdiag = () => get('/api/pathdiag');
+export const pathdiagStart = (host, port) => post('/api/pathdiag/start', { host, port });
+
+export const connTestHistory = () => get('/api/conntest/history');
+export const report = (mask = true) => get('/api/report?mask=' + (mask ? '1' : '0'));
+export const assistant = () => get('/api/assistant');
+export const diagnosis = (limit = 100) => get('/api/diagnosis?limit=' + encodeURIComponent(limit));
+export const diagnosisClear = () => post('/api/diagnosis/clear');

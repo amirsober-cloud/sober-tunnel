@@ -21,7 +21,7 @@ import (
 func InstallCommand(link string) string {
 	// The published release may predate managed HTTPS link support. Installing
 	// it here would replace the matching test build and lose the optional helpers.
-	if l, err := DecodeShareLink(link); err == nil && managedTransport(l.Tr) {
+	if l, err := DecodeShareLink(link); err == nil && (managedTransport(l.Tr) || l.Kind == "awg" || l.Kind == "kernel" || l.Enc != "" || l.Tr == "xdi") {
 		return ""
 	}
 	return fmt.Sprintf("bash <(curl -fsSL https://raw.githubusercontent.com/%s/%s/main/install.sh) link apply '%s'",
@@ -32,7 +32,8 @@ func InstallCommand(link string) string {
 // is where the Setup Link answer is in the kharej's menu, for the first.
 func printLinkBlock(link, menuPath string) {
 	command := InstallCommand(link)
-	if command == "" {
+	l, _ := DecodeShareLink(link)
+	if managedTransport(l.Tr) {
 		menuPath = "sudo sober-tunnel → Setup Kharej → Reverse → HTTPS → Same Protocol → Setup Link"
 	}
 	fmt.Println()
@@ -40,7 +41,11 @@ func printLinkBlock(link, menuPath string) {
 	fmt.Println(tui.Color(tui.Bold+tui.White, link))
 	fmt.Println()
 	if command == "" {
-		tui.Info("Install The Same sober-tunnel Build On Kharej With BP_HELPERS=naive,xray, Then Apply:")
+		if managedTransport(l.Tr) {
+			tui.Info("Install the matching build with BP_HELPERS=naive,xray, then apply:")
+		} else {
+			tui.Info("Install the same Sober Tunnel build on the other server, then apply:")
+		}
 		fmt.Println(tui.Color(tui.Bold+tui.White, "sudo sober-tunnel link apply '"+link+"'"))
 	} else {
 		tui.Info("Install sober-tunnel And Set Up This Tunnel (Kharej Without sober-tunnel, As Root):")

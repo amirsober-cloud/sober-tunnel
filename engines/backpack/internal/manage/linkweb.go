@@ -54,6 +54,11 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 	if err != nil {
 		return SetupLinkInfo{}, err
 	}
+	return DescribeSetupLink(name, host, raw)
+}
+
+// DescribeSetupLink formats the original link without regenerating its peer configuration.
+func DescribeSetupLink(name, host, raw string) (SetupLinkInfo, error) {
 	l, err := DecodeShareLink(raw)
 	if err != nil {
 		return SetupLinkInfo{}, fmt.Errorf("the link does not read back: %w", err)

@@ -511,6 +511,12 @@ func TunnelDirection(t Tunnel) string {
 // taken off: "pck" rather than "l3/pck", "wss" rather than "direct/wss". A
 // reverse transport has no prefix and is returned unchanged.
 func TunnelCarrier(t Tunnel) string {
+	if t.Transport == "tcpmux" {
+		switch t.Encryption {
+		case "sudoku", "ledger", "tide", "chameleon":
+			return t.Encryption
+		}
+	}
 	if _, rest, found := strings.Cut(t.Transport, "/"); found {
 		return rest
 	}

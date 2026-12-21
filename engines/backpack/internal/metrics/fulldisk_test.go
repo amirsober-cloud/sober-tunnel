@@ -3,6 +3,7 @@ package metrics
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -40,6 +41,19 @@ func seal(t *testing.T, dir string)   { t.Helper(); chmod(t, dir, 0o500) }
 func unseal(t *testing.T, dir string) { t.Helper(); chmod(t, dir, 0o755) }
 
 func chmod(t *testing.T, dir string, mode os.FileMode) {
+	// Windows ignores directory write bits. Block the collector's temporary
+	// file while keeping the last committed snapshot readable.
+	if runtime.GOOS == "windows" {
+		tmp := Path(dir, "fr-relay") + ".tmp"
+		if mode == 0500 {
+			if err := os.Mkdir(tmp, 0700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Rename(tmp, tmp+".released"); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	t.Helper()
 	if err := os.Chmod(dir, mode); err != nil {
 		t.Fatalf("chmod %s: %v", dir, err)

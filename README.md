@@ -17,6 +17,8 @@ with a separate systemd service per instance. The panel manages both engines.
 The original `cmd/client` and `cmd/server` are retained as the earlier prototype;
 they are not the entrypoint for the integrated product.
 
+See the [BackPack 2.1 comparison and separate build](docs/backpack-2.1.md).
+
 See [connection security](docs/connection-security.md) for admission limits,
 authentication monitoring, the optional temporary block and Fail2Ban samples.
 

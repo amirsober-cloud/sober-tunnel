@@ -196,8 +196,9 @@ func (s *sessionStore) clear() {
 }
 
 type server struct {
-	authMu   sync.Mutex
-	sessions *sessionStore
+	tunnelsNow coalescer[[]TunnelInfo]
+	authMu     sync.Mutex
+	sessions   *sessionStore
 
 	// pending holds logins that have passed the password and not yet the
 	// second factor. See totpauth.go for why it is a store of its own rather
@@ -294,6 +295,8 @@ func Serve() error {
 	// The cards' rate history, kept whether or not a browser is polling. See
 	// runRateSampler.
 	go runRateSampler(probeCtx.Done())
+	go runRetransSampler(probeCtx.Done())
+	go runDiagnosis(probeCtx.Done())
 	// Asked once now, so the first Settings or Maintenance opened does not
 	// wait on GitHub. See updateAnswer.
 	go updateAnswer.get()
@@ -450,6 +453,11 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/restorepoints", s.requireAuth(s.handleRestorePoints))
 	// Setup links, backups on the server, installing from a file, rollback and
 	// the panel's own path, code and restart. See handlers_upkeep.go.
+	mux.HandleFunc("/api/native/options", s.requireAuth(s.handleNativeOptions))
+	mux.HandleFunc("/api/native/create", s.requireAuth(s.handleNativeCreate))
+	mux.HandleFunc("/api/pathdiag", s.requireReadAuth(s.handlePathdiag))
+	mux.HandleFunc("/api/pathdiag/start", s.requireAuth(s.handlePathdiagStart))
+	mux.HandleFunc("/api/tunnel/link/apply", s.requireAuth(s.handleTunnelLinkApply))
 	mux.HandleFunc("/api/tunnel/link", s.requireAuth(s.handleTunnelLink))
 	mux.HandleFunc("/api/tunnel/quota", s.requireAuth(s.handleTunnelQuota))
 	mux.HandleFunc("/api/backups", s.requireAdmin(s.handleBackups))
@@ -459,6 +467,11 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/panel", s.requireAdmin(s.handlePanelSelf))
 	// The Connection Test and Manage sections: the menu's tools, from the
 	// browser. See handlers_conntest.go and handlers_manage.go.
+	mux.HandleFunc("/api/report", s.requireAuth(s.handleReport))
+	mux.HandleFunc("/api/assistant", s.requireReadAuth(s.handleAssistant))
+	mux.HandleFunc("/api/diagnosis", s.requireReadAuth(s.handleDiagnosis))
+	mux.HandleFunc("/api/diagnosis/clear", s.requireAuth(s.handleDiagnosisClear))
+	mux.HandleFunc("/api/conntest/history", s.requireAuth(s.handleConnTestHistory))
 	mux.HandleFunc("/api/conntest", s.requireAuth(s.handleConnTest))
 	mux.HandleFunc("/api/manage", s.requireAuth(s.handleManage))
 	mux.HandleFunc("/api/manage/refresh", s.requireAuth(s.handleAutoRefresh))
@@ -473,6 +486,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/sessions", s.requireAdmin(s.handleSessions))
 	mux.HandleFunc("/api/security-report", s.requireAdmin(s.handleSecurityReport))
 	mux.HandleFunc("/api/autobackup", s.requireAuth(s.handleAutoBackup))
+	mux.HandleFunc("/api/usage", s.requireAuth(s.handleUsage))
 	mux.HandleFunc("/api/history", s.requireAuth(s.handleHistory))
 	mux.HandleFunc("/api/channel", s.requireAuth(s.handleChannel))
 	// The overview's showcase box, served from the cache the panel keeps of
@@ -745,7 +759,7 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, gatherTunnels(s.nodes.Runner()))
+	writeJSON(w, s.tunnelsNow.do(func() []TunnelInfo { return gatherTunnels(s.nodes.Runner()) }))
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {

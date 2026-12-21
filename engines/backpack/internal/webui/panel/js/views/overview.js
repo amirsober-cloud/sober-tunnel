@@ -1,3 +1,4 @@
+import { periodRows, chartTotals } from '../lib/usage.js';
 /* Overview — the whole installation in one screen.
  *
  * It repeats nothing from the strip above it. The strip is this machine right
@@ -30,41 +31,13 @@ import { go } from '../router.js';
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---- the day strip ------------------------------------------------------- */
-/* The window is a month. The store keeps 720 hourly buckets and the endpoint
-   takes ?days= up to 30, summed across every tunnel. */
-let dayTotals = null;
-/* When they were fetched. The strip used to be read once per page load and then
-   kept for as long as the tab lived: the guard below tested `dayTotals` itself,
-   so the first successful fetch stopped every later one. A panel left open —
-   and this is a PWA, so that is the normal case — went on drawing the same week
-   while the total above it moved every four seconds, because that total is
-   recomputed from the metrics files on each poll and never went through this
-   path at all. */
-let dayTotalsAt = 0;
-const DAY_TOTALS_TTL = 5 * 60 * 1000;
-
-async function loadDayTotals(names) {
-  const sum = new Map();
-  const runs = await Promise.allSettled(names.map(n => api.history(n, 30)));
-  for (const r of runs) {
-    if (r.status !== 'fulfilled' || !r.value?.days) continue;
-    for (const d of r.value.days) {
-      if (d.date) sum.set(d.date, (sum.get(d.date) || 0) + (d.in || 0) + (d.out || 0));
-    }
-  }
-  dayTotals = [...sum];
-  return dayTotals;
-}
-
 /* Drawn as elements rather than an SVG path so each day can carry its own
    growth delay — the chart fills left to right in the order the days happened,
    which is the one thing a month of traffic has to say. */
 const chartDayLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
 
-function dayBars(camouflageDays = {}) {
-  const merged = new Map(dayTotals || []);
-  for (const [label, value] of Object.entries(camouflageDays)) merged.set(label, (merged.get(label) || 0) + value);
-  const today = new Date();
+function dayBars(merged, date) {
+  const today = new Date(date+'T00:00:00Z');
   today.setUTCHours(0, 0, 0, 0);
   const days = Array.from({ length: 30 }, (_, i) => {
     const day = new Date(today.getTime() - (29 - i) * 86400000);
@@ -352,6 +325,18 @@ export function overview(ctx) {
             <i class="up"></i><i class="dn"></i>
           </div>
           <div id="ovDays"></div>
+          <section class="ov-usage" aria-label="Recorded traffic">
+            <div class="ov-usage-head"><b>Usage</b><strong id="ovVolume">—</strong>
+              <select id="ovPeriod" aria-label="Usage period">
+                <option value="today">Today</option><option value="week">This week</option>
+                <option value="month">This month</option><option value="30">Last 30 days</option>
+              </select>
+            </div>
+            <label class="ov-calendar"><input type="checkbox" id="ovPersian"> تقویم شمسی · شنبه</label>
+            <div class="ov-transfer"><span>Instance</span><span>Sent ↑</span><span>Received ↓</span><span>Total</span></div>
+            <div id="ovUsageRows"></div>
+            <small id="ovUsageNote" role="status">Loading usage…</small>
+          </section>
         </div>
 
         <div id="ovShow"></div>
@@ -441,7 +426,6 @@ export function overview(ctx) {
     if (split[0]) split[0].style.setProperty('--w', `${((sent / both) * 100).toFixed(1)}%`);
     if (split[1]) split[1].style.setProperty('--w', `${((recv / both) * 100).toFixed(1)}%`);
 
-    region('ovDays', JSON.stringify([dayTotals,s.camouflage?.days]), dayBars(s.camouflage?.days));
     const cam=s.camouflage||{}, now=Date.now();
     el('ovCamTraffic').hidden = !cam.total && !cam.sent && !cam.received;
     if(camPrevious && now-camPrevious.at>=1000){
@@ -471,20 +455,45 @@ export function overview(ctx) {
      only when something is wrong is a row people believe. */
   api.autoBackup().then(b => { backup = b; paint(); }).catch(() => {});
 
-  /* The month of traffic is one request per tunnel, so it waits for the first
-     tunnel list rather than asking once and giving up. */
-  let asked = false;
-  const stop = store.subscribe(async state => {
-    if (asked || !state.tunnels?.length) return;
-    if (dayTotals && Date.now() - dayTotalsAt < DAY_TOTALS_TTL) return;
-    asked = true;
-    try { await loadDayTotals(state.tunnels.map(t => t.name)); paint(); }
-    catch (e) { /* the card keeps the month it already has */ }
-    // Stamped whichever way it went, so a provider that is failing is retried
-    // on the same cadence as a success rather than on every poll.
-    finally { asked = false; dayTotalsAt = Date.now(); }
-  });
-  ctx.setTeardown(() => { unsub(); stop(); });
-
+  let report, period='today', loading=false, closed=false, next=0;
+  const drawUsage = () => {
+    if (!report || closed) return;
+    const persian = el('ovPersian').checked;
+    const rows = periodRows(report,period,persian ? 'persian' : 'gregory');
+    const total = rows.reduce((sum,r)=>sum+r.total,0);
+    const measured = rows.filter(r=>r.samples);
+    el('ovVolume').textContent = measured.length ? bytes(total) : '—';
+    el('ovUsageRows').innerHTML = rows.map(r => `
+      <div class="ov-transfer">
+        <span><b>${esc(r.name)}</b><small>${esc(r.engine)}</small></span>
+        <span>${r.samples && r.split ? bytes(r.sent) : '—'}</span>
+        <span>${r.samples && r.split ? bytes(r.received) : '—'}</span>
+        <strong>${r.samples ? bytes(r.total) : '—'}</strong>
+        <progress max="100" value="${total ? 100*r.total/total : 0}" aria-label="Share of recorded traffic"></progress>
+      </div>`).join('');
+    el('ovUsageNote').textContent = rows.length ?
+      ('UTC · Week starts ' + (persian ? 'Saturday' : 'Monday') + ' · Recorded traffic only · ') + measured.length + '/' + rows.length + ' instances with data' +
+      (measured.some(r=>!r.split) ? ' · Older totals have no directional breakdown.' : '') : 'No instances on this server.';
+  };
+  el('ovPersian').onchange=drawUsage;
+  el('ovPeriod').onchange = e => { period=e.target.value; drawUsage(); };
+  async function refreshUsage() {
+    if (closed || loading || Date.now()<next) return;
+    loading=true;
+    try {
+      const result = await api.usage();
+      if (closed) return;
+      report=result;
+      el('ovDays').innerHTML=dayBars(chartTotals(report),report.today);
+      drawUsage();
+      next=Date.now()+60000;
+    } catch {
+      if (!closed) el('ovUsageNote').textContent=report ? 'Refresh failed · Showing previous readings' : 'Usage unavailable · Retrying shortly';
+      next=Date.now()+15000;
+    } finally { loading=false; }
+  }
+  const stop = store.subscribe(refreshUsage);
+  ctx.setTeardown(() => { closed=true; unsub(); stop(); });
+  refreshUsage();
   paint();
 }

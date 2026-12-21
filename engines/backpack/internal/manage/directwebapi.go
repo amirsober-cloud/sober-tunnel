@@ -196,7 +196,7 @@ func PanelDirectCarriers() []map[string]string {
 			out = append(out, c)
 		}
 	}
-	return out
+	return append(out, NativeCarriers()...)
 }
 
 // pckSuits says in a line what each preset is for, on PCK. Aggressive is not
@@ -543,20 +543,21 @@ func SuggestDirectPort() string {
 // saying so — since v2.0.0 removed udp and quic it is the one change a tunnel
 // built on either needs before it can start again.
 type DirectSettings struct {
-	Name      string `json:"name"`
-	Side      string `json:"side"`
-	Carrier   string `json:"carrier"`
-	Encap     string `json:"encap"`
-	Addr      string `json:"addr"`
-	Token     string `json:"token"`
-	Iface     string `json:"iface"`
-	LocalIP   string `json:"localIp"`
-	PeerIP    string `json:"peerIp"`
-	MTU       int    `json:"mtu"`
-	AutoMTU   bool   `json:"autoMtu"`
-	Preset    string `json:"preset"`
-	Ports     string `json:"ports"`
-	AcceptUDP bool   `json:"acceptUdp"`
+	PortProtocol string `json:"portProtocol,omitempty"`
+	Name         string `json:"name"`
+	Side         string `json:"side"`
+	Carrier      string `json:"carrier"`
+	Encap        string `json:"encap"`
+	Addr         string `json:"addr"`
+	Token        string `json:"token"`
+	Iface        string `json:"iface"`
+	LocalIP      string `json:"localIp"`
+	PeerIP       string `json:"peerIp"`
+	MTU          int    `json:"mtu"`
+	AutoMTU      bool   `json:"autoMtu"`
+	Preset       string `json:"preset"`
+	Ports        string `json:"ports"`
+	AcceptUDP    bool   `json:"acceptUdp"`
 
 	MaxConnections int `json:"maxConnections"`
 	BandwidthMbps  int `json:"bandwidthMbps"`
@@ -609,6 +610,7 @@ type DirectSettings struct {
 
 // DirectEdit is what the panel may change.
 type DirectEdit struct {
+	PortProtocol *string `json:"portProtocol"`
 	// Carrier moves the tunnel onto another carrier. Both ends must match, so
 	// the form says to change the other server too.
 	Carrier        *string `json:"carrier"`
@@ -645,6 +647,9 @@ func DirectSettingsOf(name string) (DirectSettings, error) {
 	cfg, err := LoadTunnelConfig(name)
 	if err != nil {
 		return DirectSettings{}, err
+	}
+	if s, ok := nativeSettings(name, cfg); ok {
+		return s, nil
 	}
 	if !cfg.L3.Enabled() {
 		// A [direct] stream tunnel has nothing left to edit: the engine is
@@ -827,6 +832,9 @@ func editedDirectBody(name, raw string, e DirectEdit) (string, error) {
 	md, err := toml.Decode(raw, &cfg)
 	if err != nil {
 		return "", err
+	}
+	if body, ok, err := nativeEditBody(cfg, e); ok {
+		return body, err
 	}
 	l, err := editedL3(name, cfg, e)
 	if err != nil {

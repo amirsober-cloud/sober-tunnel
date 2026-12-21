@@ -79,6 +79,8 @@ func main() {
 	configPath := flag.String("c", "", "path to a tunnel configuration file (TOML) — runs in engine mode")
 	showVersion := flag.Bool("v", false, "print the version and exit")
 	restartAll := flag.Bool("restart-all", false, "restart every configured tunnel and exit (used by the auto-refresh job)")
+	mcpMode := flag.Bool("mcp", false, "answer an AI assistant over standard input and output (read-only tools; see the panel's Assistant page)")
+	mcpOpen := flag.Bool("mcp-unmasked", false, "with --mcp: do not hide tunnel names and the host part of addresses from the assistant")
 	tgReport := flag.Bool("telegram-report", false, "send a Telegram status report and exit (used by the scheduled job)")
 	webPanel := flag.Bool("webui", false, "run the web panel (used by the sober-tunnel-webui service)")
 	monitorMode := flag.Bool("monitor", false, "run the watchdog, Telegram bot and alerts (used by the sober-tunnel-monitor service)")
@@ -94,6 +96,14 @@ func main() {
 	case *restartAll:
 		ok, failed := manage.RestartAll()
 		fmt.Printf("restarted %d tunnels, %d failed\n", ok, failed)
+		return
+	case *mcpMode:
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := webui.ServeMCP(ctx, os.Stdin, os.Stdout, !*mcpOpen); err != nil {
+			fmt.Fprintln(os.Stderr, "sober-tunnel --mcp:", err)
+			os.Exit(1)
+		}
 		return
 	case *tgReport:
 		if err := telegram.SendStatusNow(); err != nil {

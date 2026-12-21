@@ -3,6 +3,9 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"github.com/backpack/backpack/internal/amneziawg"
+	"github.com/backpack/backpack/internal/tunnel/kernel"
+	"runtime"
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -12,7 +15,39 @@ import (
 // built from it — the checks the engines themselves make before opening
 // anything, run early so a reload can refuse a file instead of dying on it.
 func checkEngine(cfg *config.Config) error {
+	// The existing TCP engine has no encryption layer. Never silently run
+	// an encrypted setup link over an unsupported carrier.
+	for _, side := range []struct {
+		tr  config.TransportType
+		enc config.EncryptionConfig
+	}{{cfg.Server.Transport, cfg.Server.EncryptionConfig}, {cfg.Client.Transport, cfg.Client.EncryptionConfig}} {
+		if side.enc.Encrypted() && (side.tr != config.TCPMUX || !config.EncryptionAllowed(side.tr, side.enc.EncryptionMode())) {
+			return fmt.Errorf("unsupported encryption %q for %s", side.enc.Encryption, side.tr)
+		}
+	}
 	switch {
+	case cfg.Kernel.Enabled():
+		if cfg.AWG.Enabled() || cfg.L3.Enabled() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" {
+			return errors.New("[kernel] must be the only engine in this configuration")
+		}
+		if runtime.GOOS != "linux" {
+			return errors.New("[kernel] tunnels require Linux and network administration privileges")
+		}
+		_, err := kernel.Resolve(cfg.Kernel)
+		return err
+
+	case cfg.AWG.Enabled():
+		if runtime.GOOS != "linux" {
+			return errors.New("the managed AmneziaWG engine requires Linux TUN and network administration privileges")
+		}
+		if cfg.Kernel.Enabled() || cfg.L3.Enabled() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" {
+			return errors.New("[awg] must be the only engine in this configuration")
+		}
+		if err := amneziawg.Config(cfg.AWG).Validate(); err != nil {
+			return err
+		}
+		_, err := awgForwarder(cfg.AWG)
+		return err
 	case cfg.L3.Enabled():
 		tunnelCfg, err := l3ConfigOf(cfg)
 		if err != nil {

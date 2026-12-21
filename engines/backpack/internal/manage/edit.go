@@ -2,6 +2,7 @@ package manage
 
 import (
 	"fmt"
+	"github.com/backpack/backpack/config"
 	"net"
 	"strings"
 
@@ -187,10 +188,15 @@ func ChangeTransport(name, transport string) error {
 // decides when the spec is complete enough to save, which is what lets the
 // panel change the transport and the ports in a single restart.
 func switchTransport(s *TunnelSpec, transport string) error {
+	base, enc, experimental := experimentalBase(transport)
+	if experimental {
+		transport = base
+	}
 	if !validTransport(transport) {
 		return fmt.Errorf("unknown transport %q", transport)
 	}
 	s.Transport = transport
+	s.Encryption = config.EncryptionConfig{Encryption: enc}
 
 	// Mux transports need their SMUX knobs populated; a tunnel created as plain
 	// TCP has them at zero, which the engine would reject or run badly.

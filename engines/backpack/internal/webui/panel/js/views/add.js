@@ -10,9 +10,10 @@
 
 import { $$, el, esc, dialogSubtitle } from '../lib/dom.js';
 import { isUp } from '../lib/tstate.js';
+import { nativeFields, nativeRows, nativeProblem, nativePayload, readNative } from '../lib/native.js';
 import { NUMERIC } from '../lib/numeric.js';
 import * as api from '../api.js';
-import { setupLinkHTML, bindSetupLink } from '../ui/setuplink.js';
+import { setupLinkHTML, bindSetupLink, applySetupLink } from '../ui/setuplink.js';
 import * as store from '../store.js';
 import { openScreen, closeScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
@@ -201,20 +202,44 @@ export function addView(ctx) {
       /* What /api/direct/options said: the presets with what each sets in the PCK
          engine, and the lists its fine-tune menus offer. */
       let directOpts = null;
+      let carrierList = [];
+      const nativeCarrier = () => carrierList.find(c => c.native && c.value === chosen.carrier);
+      let nativePainted = '';
+      async function paintNative() {
+        const c = nativeCarrier();
+        const pane = root.querySelector('#nativepane');
+        if (!pane) return;
+        if (!c || chosen.direction !== 'direct') { nativePainted = ''; pane.hidden = true; return; }
+        pane.hidden = false;
+        if (nativePainted === c.value) return;
+        nativePainted = c.value;
+        pane.querySelector('.nbody').textContent = 'Loading settings…';
+        let d = {};
+        try { d = (await api.nativeOptions(c.value)).defaults || {}; } catch (e) { oops(e); }
+        if (nativePainted !== c.value) return;
+        pane.querySelector('.nbody').innerHTML = nativeRows(nativeFields(c.value, c, d));
+        pane.querySelector('.ndesc').textContent = c.desc || '';
+      }
       async function paintCarriers() {
         const grid = root.querySelector('.step3direct .trgrid');
         if (!grid) return;
         let carriers = [];
         try { directOpts = await api.directOptions(); carriers = directOpts.carriers || []; } catch (e) { return; }
         if (!carriers.length) return;
+        carrierList = carriers;
         grid.innerHTML = carriers.map((c, i) => {
           const needsRoot = c.needsRoot ? '<span class="root2">needs root</span>' : '';
-          return `<button class="dc${i === 0 ? ' on' : ''}" data-car="${esc(c.value)}"
+          return `<button class="dc${i === 0 ? ' on' : ''}" data-car="${esc(c.value)}"${c.native ? ' data-native="1"' : ''}
             data-fn="setCar" data-args="'${esc(c.value)}'" title="${esc(c.desc || '')}">
             <span class="tn2"><b>${esc(c.label)}</b>
             <span class="key2">${esc(c.value)}</span>${needsRoot}</span></button>`;
         }).join('');
         chosen.carrier = carriers[0].value;
+        if (!root.querySelector('#nativepane')) {
+          grid.closest('.grp3').insertAdjacentHTML('afterend', `<div class="grp3" id="nativepane" hidden>
+            <div class="gl3">The tunnel</div><div class="fnote ndesc"></div>
+            <div class="fgrid nbody"></div></div>`);
+        }
         applyShape();
         showPresetDefaults();
       }
@@ -453,6 +478,7 @@ export function addView(ctx) {
       }
 
       function applyShape() {
+        root.querySelectorAll('[data-native-hid]').forEach(g => { g.hidden = false; delete g.dataset.nativeHid; });
         const direct = chosen.direction === 'direct';
         show('.step3rev', !direct);
         show('.step3direct', direct);
@@ -505,6 +531,26 @@ export function addView(ctx) {
           // its own settings when the operator switched away and back.
           if (wrong) g.classList.remove('open');
         });
+        /* A native carrier (AmneziaWG, a kernel method) is offered on the Iran
+           side only. Every other group of the Direct step belongs to the
+           layer-3 carriers, so they stand aside while one is chosen and come
+           back when it is not. */
+        root.querySelectorAll('[data-native]').forEach(b => { b.hidden = chosen.side === 'client'; });
+        if (chosen.side === 'client' && nativeCarrier()) {
+          const first = carrierList.find(c => !c.native);
+          if (first) {
+            chosen.carrier = first.value;
+            root.querySelectorAll('.dc').forEach(b => b.classList.toggle('on', b.dataset.car === first.value));
+          }
+        }
+        {
+          const native = direct && !!nativeCarrier();
+          root.querySelectorAll('.step3direct .grp3, .step3direct .dr2b, .step[data-s] .grp3, .step[data-s] .dr2b').forEach(g => {
+            if (g.id === 'nativepane' || g.querySelector('.trgrid')) return;
+            if (native && !g.hidden) { g.hidden = true; g.dataset.nativeHid = '1'; }
+          });
+          paintNative();
+        }
         // The token and the far end's address are the panel's business now.
         root.querySelectorAll('.tokgone, .addrgone').forEach(n => { n.hidden = true; });
         if (!direct) transportRows();
@@ -646,7 +692,7 @@ export function addView(ctx) {
           result.innerHTML = `<div class="sl-wait">Building the setup link…</div>`;
           bindSetupLink(result);
           try {
-            result.innerHTML = setupLinkHTML(await api.tunnelLink(name));
+            result.innerHTML = setupLinkHTML(r.setup || await api.tunnelLink(name));
           } catch (e) {
             result.innerHTML = `<div class="doneline warn"><span class="tick">!</span><div>
               <b>${esc(e.message)}</b><span>Open the tunnel's menu → Setup link to try again.</span></div></div>`;
@@ -684,7 +730,7 @@ export function addView(ctx) {
         if (fn === 'mode3') chosen.direction = value === 'dir' ? 'direct' : 'reverse';
         if (fn === 'setFam') { chosen.family = Number(value); paintTransports(); }
         if (fn === 'setTr') { chosen.transport = value; applyFields(); applyPresets(); }
-        if (fn === 'setCar') chosen.carrier = value;
+        if (fn === 'setCar') { chosen.carrier = value; paintNav(lastStep); }
         if (fn === 'setPre') chosen.preset = (el.querySelector('.key2, .k3')?.textContent
           || el.textContent).trim().toLowerCase().split(/\s+/)[0];
         applyShape();
@@ -904,6 +950,7 @@ export function addView(ctx) {
       function paneEmpty(pane, i, of) {
         // The last one is the result, which is not made of groups.
         if (i === of - 1) return false;
+        if (chosen.direction === 'direct' && nativeCarrier() && i > 1) return true;
         if (pane.querySelector('.choices')) return false;
         return ![...pane.querySelectorAll('.grp3, .dr2b')].some(g => !g.hidden);
       }
@@ -957,10 +1004,10 @@ export function addView(ctx) {
           next.disabled = false;
           next.onclick = () => { close(); go('/'); };
         } else {
-          next.textContent = at === last - 1 ? 'Create the tunnel' : 'Continue';
+          next.textContent = (at === last - 1 || (at === 1 && chosen.direction === 'direct' && nativeCarrier())) ? 'Create the tunnel' : 'Continue';
           next.onclick = null;
         }
-        if (note) note.textContent = at === last - 1
+        if (note) note.textContent = (at === last - 1 || (at === 1 && chosen.direction === 'direct' && nativeCarrier()))
           ? 'This server’s end is written when you press this.' : '';
       }
 
@@ -1069,6 +1116,11 @@ export function addView(ctx) {
               <div class="diagram"><span class="route"><span>Iran</span><i class="rt"></i><span>kharej</span></span></div></button>
           </div></div>`;
         side.append(kind);
+        const fromLink = el('button', { type: 'button', class: 'sb', id: 'apply-setup-link' }, 'Setup link');
+        fromLink.addEventListener('click', async () => {
+          if (await applySetupLink(fromLink)) { close(); go('/tunnels'); }
+        });
+        side.append(fromLink);
         const swap = root.querySelector('.modeswap');
         const markKind = () => kind.querySelectorAll('[data-kind]').forEach(b =>
           b.classList.toggle('on', b.dataset.kind === (chosen.direction === 'direct' ? 'dir' : 'rev')));
@@ -1149,6 +1201,15 @@ export function addView(ctx) {
        * is shown, so pressing Continue on the step before it is the commit.
        */
       async function submitTunnel() {
+        const nat = chosen.direction === 'direct' && nativeCarrier();
+        if (nat) {
+          const v = readNative(root.querySelector('#nativepane'));
+          const why = nativeProblem(nat.value, v);
+          if (why) throw new Error(why);
+          const made = await api.nativeCreate(nativePayload(nat.value, v));
+          return { r: made, name: made.name };
+        }
+
         /* Only what applies: a hidden field belongs to the other side or the
            other kind of tunnel, and sending it would describe a tunnel nobody
            asked for.

@@ -47,6 +47,11 @@ func SetupServer() {
 	// operator turns UDP on, which is asked for below. See
 	// config.ServerConfig.ForwardsUDP.
 	s := TunnelSpec{Role: "server", Transport: transport}
+	if base, enc, ok := experimentalBase(transport); ok {
+		transport = base
+		s.Transport = base
+		s.Encryption.Encryption = enc
+	}
 	if managedTransport(transport) {
 		s.Transport = "tcp"
 	}
@@ -212,6 +217,11 @@ func SetupClient() {
 	}
 
 	s := TunnelSpec{Role: "client", Transport: transport}
+	if base, enc, ok := experimentalBase(transport); ok {
+		transport = base
+		s.Transport = base
+		s.Encryption.Encryption = enc
+	}
 	if managedTransport(transport) {
 		s.Transport = "tcp"
 	}
@@ -409,6 +419,7 @@ func reverseClientFromLink(link ShareLink, host string) TunnelSpec {
 	s := TunnelSpec{
 		Role:       "client",
 		Transport:  link.Tr,
+		Encryption: link.encryptionOf(),
 		RemoteAddr: net.JoinHostPort(host, link.Port),
 		Token:      link.Tok,
 		Name:       peerName(link),
@@ -433,7 +444,7 @@ func reverseClientFromLink(link ShareLink, host string) TunnelSpec {
 	if link.MuxVer > 0 {
 		s.MuxVersion = link.MuxVer
 	}
-	if link.Tr == "kcp" {
+	if link.Tr == "kcp" || (link.Tr == "xdi" && link.FECData > 0) {
 		s.KCPDataShards, s.KCPParityShards = link.FECData, link.FECParity
 	}
 	// The Iran server's other addresses are this side's backups from the day

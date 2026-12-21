@@ -10,12 +10,17 @@ import (
 
 var sentBytes, receivedBytes atomic.Uint64
 
+type dailyTransfer struct {
+	Sent     uint64 `json:"sent"`
+	Received uint64 `json:"received"`
+}
 type trafficSnapshot struct {
-	Sent      uint64            `json:"sent"`
-	Received  uint64            `json:"received"`
-	Started   int64             `json:"started"`
-	Timestamp int64             `json:"timestamp"`
-	Days      map[string]uint64 `json:"days"`
+	Directions map[string]dailyTransfer `json:"directions,omitempty"`
+	Sent       uint64                   `json:"sent"`
+	Received   uint64                   `json:"received"`
+	Started    int64                    `json:"started"`
+	Timestamp  int64                    `json:"timestamp"`
+	Days       map[string]uint64        `json:"days"`
 }
 
 // StartMetrics preserves totals across restarts; daily figures begin at upgrade.
@@ -24,26 +29,13 @@ func StartMetrics(path string) {
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &old)
 	}
-	if old.Days == nil {
-		old.Days = map[string]uint64{}
-	}
 	baseSent, baseRecv := old.Sent, old.Received
-	previous := uint64(0)
+	var previous dailyTransfer
 	publish := func() {
-		sent, recv := sentBytes.Load(), receivedBytes.Load()
-		total := sent + recv
-		day := time.Now().UTC().Format("2006-01-02")
-		old.Days[day] += total - previous
-		previous = total
-		cutoff := time.Now().UTC().AddDate(0, 0, -30).Format("2006-01-02")
-		for key := range old.Days {
-			if key < cutoff {
-				delete(old.Days, key)
-			}
-		}
-		old.Sent = baseSent + sent
-		old.Received = baseRecv + recv
-		old.Timestamp = time.Now().UnixMilli()
+		sample := dailyTransfer{sentBytes.Load(), receivedBytes.Load()}
+		old.record(time.Now().UTC(), previous, sample)
+		previous = sample
+		old.Sent, old.Received = baseSent+sample.Sent, baseRecv+sample.Received
 		data, err := json.Marshal(old)
 		if err != nil {
 			return
@@ -82,4 +74,31 @@ func (c *meteredConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	sentBytes.Add(uint64(n))
 	return n, err
+}
+
+// Keep legacy daily totals intact. Older snapshots cannot give a direction
+// for bytes already counted before the first directional sample.
+func (s *trafficSnapshot) record(now time.Time, previous, current dailyTransfer) {
+	if s.Days == nil {
+		s.Days = make(map[string]uint64)
+	}
+	if s.Directions == nil {
+		s.Directions = make(map[string]dailyTransfer)
+	}
+	now = now.UTC()
+	day := now.Format(time.DateOnly)
+	d := s.Directions[day]
+	tx, rx := current.Sent-previous.Sent, current.Received-previous.Received
+	d.Sent += tx
+	d.Received += rx
+	s.Directions[day] = d
+	s.Days[day] += tx + rx
+	cutoff := now.AddDate(0, 0, -30).Format(time.DateOnly)
+	for key := range s.Days {
+		if key < cutoff {
+			delete(s.Days, key)
+			delete(s.Directions, key)
+		}
+	}
+	s.Timestamp = now.UnixMilli()
 }

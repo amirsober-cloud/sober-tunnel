@@ -138,6 +138,7 @@ func Run() {
 		fn   func(context.Context)
 	}{
 		{"watchdog", manage.RunWatchdog},
+		{"assistant link", runAssistantLink},
 		{"telegram bot", telegram.RunBot},
 		{"alerts", telegram.RunAlerts},
 		{"telegram showcase", telegram.RunShowcase},

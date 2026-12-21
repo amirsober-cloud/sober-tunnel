@@ -5,8 +5,8 @@ go 1.26.11
 replace github.com/amirsober-cloud/sober-tunnel/engines/camouflage => ../camouflage
 
 require (
-	github.com/amirsober-cloud/sober-tunnel/engines/camouflage v0.0.0
 	github.com/BurntSushi/toml v1.6.0
+	github.com/amirsober-cloud/sober-tunnel/engines/camouflage v0.0.0
 	github.com/cilium/ebpf v0.22.0
 	github.com/flynn/noise v1.1.0
 	github.com/gopacket/gopacket v1.7.7
@@ -26,6 +26,7 @@ require (
 )
 
 require (
+	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260828
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/ebitengine/purego v0.11.2 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect

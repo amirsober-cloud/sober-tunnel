@@ -18,8 +18,14 @@ import (
 
 // TunnelInfo is one row for /api/tunnels.
 type TunnelInfo struct {
-	Name string `json:"name"`
-	Role string `json:"role"`
+	IranIP   string   `json:"iranIP,omitempty"`
+	KharejIP string   `json:"kharejIP,omitempty"`
+	Resent   *Resent  `json:"resent,omitempty"`
+	JitterMs *float64 `json:"jitterMs,omitempty"`
+	LossPct  *float64 `json:"lossPct,omitempty"`
+	PeerIP   string   `json:"peerIP,omitempty"`
+	Name     string   `json:"name"`
+	Role     string   `json:"role"`
 
 	// Transport is the raw value the rest of the panel keys off — "tcp",
 	// "l3/pck", "direct/wss". Kept exactly as it was, because the edit form and
@@ -219,6 +225,7 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	ports, relayPort, bot := splitBotRelay(t.Ports, "")
 	pair, paired := manage.PairFor(t.Name)
 	info := TunnelInfo{
+		Resent:       resentOf(t, snap, snapErr),
 		Name:         t.Name,
 		Role:         t.Role,
 		Transport:    t.Transport,
@@ -236,6 +243,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		Direction:  manage.TunnelDirection(t),
 		Carrier:    manage.TunnelCarrier(t),
 		Unrunnable: t.Unrunnable,
+	}
+	if manage.IsNativeKind(t) {
+		info.Direction = "direct"
 	}
 	if paired {
 		info.Node, info.PeerName = pair.Node, pair.PeerName
@@ -295,6 +305,10 @@ func observeInbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, peersBy
 		info.Ping = p.RTT
 		if info.Ping < 0 {
 			info.Ping = icmpPingCached(p.IP)
+			info.setQuality(probeQuality(icmpProbeKey(p.IP)))
+		} else if p.RTTVar >= 0 {
+			j := p.RTTVar
+			info.JitterMs = &j
 		}
 		locate(info, p.IP)
 	}
@@ -321,9 +335,11 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 		if datagram {
 			if ip != "" {
 				info.Ping = icmpPingCached(ip)
+				info.setQuality(probeQuality(icmpProbeKey(ip)))
 			}
 		} else {
 			info.Ping = tcpPingCached(h, port)
+			info.setQuality(probeQuality(tcpProbeKey(h, port)))
 		}
 		if ip != "" {
 			locate(info, ip)
@@ -371,6 +387,12 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 
 // locate fills in where an address is, when the geo lookup knows.
 func locate(info *TunnelInfo, ip string) {
+	info.PeerIP = ip
+	if info.Role == "server" {
+		info.KharejIP = ip
+	} else {
+		info.IranIP = ip
+	}
 	// Never waits on the network: the providers are asked in the background
 	// and the card fills in on a later poll. See geo.Peek.
 	if g := geo.Peek(ip); g != nil {
@@ -567,4 +589,38 @@ func fillDirectConfig(info *TunnelInfo, cfg config.Config) {
 	if cfg.L3.Preset != "" {
 		info.Preset = manage.PresetValueLabel(cfg.L3.Preset)
 	}
+}
+
+type Resent struct {
+	Percent  float64 `json:"percent"`
+	Segments uint64  `json:"segments"`
+	Bytes    uint64  `json:"bytes,omitempty"`
+	Since    int64   `json:"since,omitempty"`
+	Source   string  `json:"source"` // "tcp" or "kcp"
+}
+
+func resentOf(t manage.Tunnel, snap metrics.Snapshot, snapErr error) *Resent {
+	if snapErr == nil && snap.KCP != nil {
+		k := snap.KCP
+		if k.PacketsOut < retransEnough {
+			return nil
+		}
+		return &Resent{Percent: k.LossPercent(), Segments: k.Retransmitted + k.Lost, Source: "kcp"}
+	}
+	tot, ok := retransTotals().get(t.Name)
+	if !ok || tot.SegsOut < retransEnough {
+		return nil
+	}
+	r := &Resent{Percent: tot.Percent(), Segments: tot.Retrans, Since: tot.Since, Source: "tcp"}
+	if tot.ByteCounts {
+		r.Bytes = tot.BytesRetrans
+	}
+	return r
+}
+
+func (i *TunnelInfo) setQuality(jitter, loss float64, ok bool) {
+	if !ok {
+		return
+	}
+	i.JitterMs, i.LossPct = &jitter, &loss
 }

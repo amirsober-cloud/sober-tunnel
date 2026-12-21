@@ -44,17 +44,6 @@ type Sample struct {
 	KCPLoss *float64 `json:"kcpLoss,omitempty"`
 }
 
-// Hour is one hourly bucket. Bytes stay cumulative (the value at the end of
-// the bucket); UpN of N five-minute checks saw the tunnel up, which is what
-// an honest uptime percentage is made of.
-type Hour struct {
-	T   int64  `json:"t"` // start of the hour, unix seconds
-	In  uint64 `json:"in"`
-	Out uint64 `json:"out"`
-	UpN int    `json:"upN"`
-	N   int    `json:"n"`
-}
-
 // History is everything kept for one tunnel.
 type History struct {
 	Recent []Sample `json:"recent"`

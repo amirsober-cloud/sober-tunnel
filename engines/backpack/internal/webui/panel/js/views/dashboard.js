@@ -1,3 +1,4 @@
+import { applySetupLink } from '../ui/setuplink.js';
 /* The dashboard: the server strip, then the fleet.
  *
  * The markup is the approved preview's, class for class — .RZ tiles and .c7
@@ -14,7 +15,9 @@ import { svg } from '../lib/icons.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { toast, oops, onFix } from '../ui/toast.js';
-import { confirmBox } from '../ui/confirm.js';
+import { newIranAddress, addBackupAddress } from '../lib/addresses.js';
+import { addPorts } from '../lib/ports.js';
+import { confirmBox, askBox } from '../ui/confirm.js';
 import { go } from '../router.js';
 import { statsOf, trendText, NEUTRAL_PCT } from '../lib/trend.js';
 import { mountMimicFleet } from '../ui/mimic-fleet.js';
@@ -312,6 +315,9 @@ ${st ? `<div class="permenu">
        for a tunnel is gated on knowing where that end lives, and a tunnel not
        built through the fleet has never had a way to say. -->
   <!-- The line that builds the other end, as the menu prints it. -->
+  ${canAddPort(t) ? `<button data-do="addport"><span>${svg('plus')}</span>Add port…</button>` : ''}
+  ${canChangeIran(t) ? `<button data-do="iranaddr"><span>${svg('link')}</span>Change Iran address…</button>
+  <button data-do="backupaddr"><span>${svg('plus')}</span>Add backup Iran address…</button>` : ''}
   <button data-do="share"><span>${svg('link')}</span>Setup link…</button>
   ${t.node
     ? `<button data-do="unlink"><span>${svg('link')}</span>Unlink from ${esc(t.node)}</button>`
@@ -429,6 +435,7 @@ export function dashboard(ctx) {
       <span class="cnt" id="tCount">0</span>
       <span class="sp"></span>
       <button class="sb" data-act="restartall">Restart all</button>
+      <button class="sb" data-act="setup-link">Setup link</button>
       <button class="sb primary" data-act="add">Add tunnel</button>
     </div>
     <div class="grid3"><div class="emptybox" id="tListError" role="status" hidden></div></div>
@@ -564,6 +571,7 @@ export function dashboard(ctx) {
       /* The link test is no longer a button on the card: the card is for the
          tunnel, and measuring the path is the Connection Test section's job.
          Its screen is still reachable from the metrics dialog. */
+      case 'setup-link': await applySetupLink(btn); break;
       case 'add':    go('/add'); break;
       case 'restartall': {
         if (!await confirmBox({
@@ -589,6 +597,9 @@ export function dashboard(ctx) {
     const action = btn.dataset.do;
     cardEl.querySelector('.card-more').classList.remove('on');
 
+    if (action === 'addport') { await addPort(name); return; }
+    if (action === 'iranaddr') { await changeIranAddress(name); return; }
+    if (action === 'backupaddr') { await addBackupIranAddress(name); return; }
     if (action === 'share') { go(`/t/${encodeURIComponent(name)}/share`); return; }
     if (action === 'adopt') { await linkToServer(name); store.refresh(); return; }
     if (action === 'unlink') {
@@ -770,4 +781,83 @@ function pickOne(title, options) {
       if (ev.target.closest('.pickX')) done(null);
     });
   });
+}
+
+function canAddPort(t) {
+  return !!t.quotaSettable && t.role === 'server' && t.direction !== 'direct';
+}
+
+async function addPort(name) {
+  const t = store.tunnel(name);
+  if (!t) return;
+  const text = await askBox({
+    title: `Add a port to <q>${esc(name)}</q>`,
+    body: 'Users connect to this port on this server. Use 8443 to send it to the same port on the other end, or 8443=127.0.0.1:80 to send it elsewhere.',
+    label: 'Port', placeholder: '8443', go: 'Add port',
+    check: v => addPorts(v, t.ports).error,
+  });
+  if (text === null) return;
+  const r = addPorts(text, t.ports);
+  if (r.error) { toast(r.error, true); return; }
+  toast('Adding the port — the tunnel restarts once…');
+  try {
+    const cur = await api.tunnelSettings(name);
+    if (!Array.isArray(cur.ports)) throw new Error('Port list unavailable. Refresh and retry.');
+    const fresh = addPorts(text, cur.ports.join(','));
+    if (fresh.error) throw new Error(fresh.error);
+    await api.tunnelEdit({ name, ports: fresh.list });
+    toast(r.added.length === 1 ? `Port ${r.added[0].split('=')[0]} is forwarded.` : `${r.added.length} ports are forwarded.`);
+  } catch (e) { oops(e); }
+  store.refresh();
+}
+
+function canChangeIran(t) {
+  return t.role === 'client' && t.direction !== 'direct' && !!t.addr;
+}
+
+async function changeIranAddress(name) {
+  const t = store.tunnel(name);
+  if (!t) return;
+  const text = await askBox({
+    title: `Change the Iran address of <q>${esc(name)}</q>`,
+    body: `This tunnel dials ${esc(t.addr)}. Type the new IP or hostname of the Iran server. The port stays as it is, and the tunnel restarts once. The Iran end must already listen on the new address.`,
+    label: 'Iran address', placeholder: '203.0.113.9', go: 'Change address',
+    check: v => newIranAddress(v, t.addr).error,
+  });
+  if (text === null) return;
+  const r = newIranAddress(text, t.addr);
+  if (r.error) { toast(r.error, true); return; }
+  toast('Changing the address — the tunnel restarts once…');
+  try {
+    await api.tunnelEdit({ name, serverAddr: r.host });
+    toast(`The tunnel now dials ${r.host}.`);
+  } catch (e) { oops(e); }
+  store.refresh();
+}
+
+async function addBackupIranAddress(name) {
+  const t = store.tunnel(name);
+  if (!t) return;
+  const have = t.fallbackAddrs || [];
+  const text = await askBox({
+    title: `Add a backup Iran address to <q>${esc(name)}</q>`,
+    body: `Tried in turn if ${esc(t.addr)} stops answering. A bare IP or hostname uses the tunnel's port; write 203.0.113.9:5555 for another one.`,
+    label: 'Backup address', placeholder: '203.0.113.9', go: 'Add address',
+    check: v => addBackupAddress(v, t.addr, have).error,
+  });
+  if (text === null) return;
+  const r = addBackupAddress(text, t.addr, have);
+  if (r.error) { toast(r.error, true); return; }
+  toast('Adding the address — the tunnel restarts once…');
+  try {
+    const cur = await api.tunnelSettings(name);
+    if (!cur.conn) throw new Error('Connection settings unavailable. Refresh and retry.');
+    const saved = (cur.conn.fallbackAddrs || '').split(',').map(a => a.trim()).filter(Boolean);
+    const fresh = addBackupAddress(text, t.addr, saved);
+    if (fresh.error) throw new Error(fresh.error);
+    const conn = { ...cur.conn, fallbackAddrs: fresh.list };
+    await api.tunnelEdit({ name, conn });
+    toast(`${r.value} is now a backup.`);
+  } catch (e) { oops(e); }
+  store.refresh();
 }

@@ -384,3 +384,27 @@ func (s *server) handlePanelSelf(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown action", http.StatusBadRequest)
 	}
 }
+
+func (s *server) handleTunnelLinkApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var form struct {
+		Link string `json:"link"`
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(w, r, &form); err != nil {
+		http.Error(w, "could not read the form: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	out, err := linkApply(form.Link, manage.LinkApplyOptions{Name: strings.TrimSpace(form.Name)})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// linkApply is manage.ApplySetupLink; a variable so a test can stand in for it.
+var linkApply = manage.ApplySetupLink

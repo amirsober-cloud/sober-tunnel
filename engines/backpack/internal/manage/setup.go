@@ -62,6 +62,57 @@ var transportGroups = []transportGroup{
 
 // The engine's transports plus the managed HTTPS ones. The panel offers the
 // HTTPS ones on the Iran side only; see TransportFamilies.
+var icmpGroup = transportGroup{"ICMP", "rides inside ping — for a path that filters TCP and UDP but not ICMP", []transportEntry{
+	{"xDiRvs", "reverse xDi: KCP + FEC inside ICMP echo — experimental; Linux, needs root", "xdi"},
+}}
+
+// experimentalGroup is the shapes whose wire may still change between
+// versions. Each runs on an engine transport with a setting of its own; see
+// experimentalBase.
+var experimentalGroup = transportGroup{"Experimental", "new shapes — the same build on both servers; the wire may change between versions", []transportEntry{
+	{"Sudoku", "Stealth written as plain text: the stream looks like text, not random bytes", "sudoku"},
+	{"Ledger", "looks like a log agent uploading to a collector — HTTP POSTs of JSON lines", "ledger"},
+	{"Tide", "Ledger over several connections: uploads spread out, replies on a config watch", "tide"},
+	{"Chameleon", "a different cover per connection — Sudoku, Ledger, Stealth+ — each on its own port", "chameleon"},
+}}
+
+// experimentalEncryption is the encryption each Experimental transport is
+// tcpmux with; the transport's name is its encryption's.
+var experimentalEncryption = map[string]string{"sudoku": config.EncSudoku, "ledger": config.EncLedger, "tide": config.EncTide, "chameleon": config.EncChameleon}
+
+// experimentalBase is what an Experimental transport runs on: the engine
+// transport and the encryption that make it.
+func experimentalBase(value string) (transport, encryption string, ok bool) {
+	if enc, ok := experimentalEncryption[value]; ok {
+		return "tcpmux", enc, true
+	}
+	return "", "", false
+}
+
+// experimentalOf is the Experimental transport tcpmux with encryption enc
+// is, or "".
+func experimentalOf(transport, enc string) string {
+	if transport != "tcpmux" {
+		return ""
+	}
+	for name, e := range experimentalEncryption {
+		if e == enc {
+			return name
+		}
+	}
+	return ""
+}
+
+// linkTransport is the transport a setup link builds, as the menus name it.
+func linkTransport(l ShareLink) string {
+	if name := experimentalOf(l.Tr, l.Enc); name != "" {
+		return name
+	}
+	return l.Tr
+}
+
+// The engine's transports plus the managed HTTPS ones, ICMP and Experimental. The panel
+// offers the HTTPS ones on the Iran side only; see TransportFamilies.
 func cliTransportGroups() []transportGroup {
 	return append(append([]transportGroup(nil), transportGroups...), transportGroup{
 		"HTTPS", "encrypted reverse TCP — Linux, matching versions on both sides", []transportEntry{
@@ -69,7 +120,7 @@ func cliTransportGroups() []transportGroup {
 			{"XHTTP / TLS", "HTTP/2 streaming — certificate or a private trust file", "xhttp"},
 			{"REALITY / Vision", "TLS cover endpoint — no local certificate required", "reality"},
 		},
-	})
+	}, icmpGroup, experimentalGroup)
 }
 
 func managedTransport(value string) bool {
@@ -77,6 +128,9 @@ func managedTransport(value string) bool {
 }
 
 func selectedTransport(s TunnelSpec) string {
+	if name := experimentalOf(s.Transport, s.Encryption.EncryptionMode()); name != "" {
+		return name
+	}
 	if s.NaiveServer.Enabled() || s.NaiveClient.Enabled() {
 		return "naive"
 	}

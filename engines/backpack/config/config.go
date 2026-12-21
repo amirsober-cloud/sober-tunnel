@@ -275,6 +275,10 @@ type PckConfig struct {
 
 // ServerConfig represents the configuration for the server.
 type ServerConfig struct {
+	// EncryptionConfig selects the optional stream encryption mode.
+	EncryptionConfig
+	// SpeedConfig controls stream striping.
+	SpeedConfig
 	// Naive optionally wraps the loopback TCP reverse listener in HTTP/2 with a tunnel-owned sing-box helper; experimental and disabled when empty.
 	Naive NaiveServerConfig `toml:"naive"`
 	// Xray optionally wraps the loopback reverse TCP listener in XHTTP/TLS or RAW/REALITY using a tunnel-owned official helper.
@@ -470,6 +474,10 @@ func (s ServerConfig) ForwardsUDP() bool {
 
 // ClientConfig represents the configuration for the client.
 type ClientConfig struct {
+	// EncryptionConfig selects the optional stream encryption mode.
+	EncryptionConfig
+	// SpeedConfig controls stream striping.
+	SpeedConfig
 	// Naive optionally reaches the loopback reverse target through a tunnel-owned official Chromium Naive helper; experimental and disabled when empty.
 	Naive NaiveClientConfig `toml:"naive"`
 	// Xray optionally reaches the loopback reverse target through a restricted tunnel-owned XHTTP/TLS or RAW/REALITY helper.
@@ -659,6 +667,10 @@ type Config struct {
 	// Client is the reverse tunnel's kharej end: it dials the server and delivers
 	// each connection to the service behind it.
 	Client ClientConfig `toml:"client"`
+	// AWG selects the independent AmneziaWG engine.
+	AWG AWGConfig `toml:"awg"`
+	// Kernel selects a Linux kernel tunnel method.
+	Kernel KernelConfig `toml:"kernel"`
 	// L3 is a direct layer-3 tunnel, and is present only in a configuration
 	// that asks for one. It shares nothing with Server and Client: a file
 	// without an [l3] table leaves this zero, L3.Enabled() reads false, and

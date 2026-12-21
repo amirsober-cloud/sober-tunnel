@@ -352,6 +352,9 @@ func setInt(dst *int, v int) {
 // of this role and transport — what the panel's Fine Tune drawer shows before
 // anything is edited, and what it resets to when the preset is changed.
 func PresetTune(preset, role, transport string) FineTune {
+	if base, _, ok := experimentalBase(transport); ok {
+		transport = base
+	}
 	// AcceptUDP is not part of a preset — it is a defaulted setting — so it is
 	// seeded here with the answer a new tunnel gets: off. A tunnel forwards UDP
 	// only when the operator turns it on. See config.ServerConfig.ForwardsUDP.
@@ -547,6 +550,11 @@ func specFromNew(n NewTunnel) (TunnelSpec, error) {
 	}
 
 	s.Transport = strings.ToLower(strings.TrimSpace(n.Transport))
+	if _, _, ok := experimentalBase(s.Transport); ok {
+		if err := switchTransport(&s, s.Transport); err != nil {
+			return s, err
+		}
+	}
 	// The HTTPS transports are plain TCP inside a helper; managedFromPanel
 	// turns the plain tunnel built below into one, once it is complete.
 	managed := managedTransport(s.Transport)
@@ -757,7 +765,7 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 // editTransport switches the transport and drops what belonged to the old one.
 func (e TunnelEdit) editTransport(s *TunnelSpec) (bool, error) {
 	t := strings.ToLower(strings.TrimSpace(e.Transport))
-	if t == "" || t == s.Transport {
+	if t == "" || t == selectedTransport(*s) {
 		return false, nil
 	}
 	if err := switchTransport(s, t); err != nil {
@@ -1044,7 +1052,7 @@ func TunnelSettingsOf(name string) (TunnelSettings, error) {
 
 		Name:          s.Name,
 		Role:          s.Role,
-		Transport:     s.Transport,
+		Transport:     selectedTransport(s),
 		Preset:        s.Preset,
 		PresetName:    presetLabel(s.Preset),
 		Tune:          tuneOf(s),

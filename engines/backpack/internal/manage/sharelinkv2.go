@@ -47,6 +47,14 @@ var shareFieldIDs = []string{
 	"hi", "hu", "hp", "hid", "hn", "hpa", "hh", "hk", "hsid", "hca",
 	"pn", "pm", "pu", "ps", "pw", "pb",
 	"eg", "pv",
+	"uo",
+	"en", "spl", "ssn",
+	"cv",
+	"spd", "stn",
+	"fa",
+	"awgp", "krp",
+	"mq", "mqn",
+	"ka",
 }
 
 // shareWords are the values a link repeats, each written as its index. Never

@@ -1,7 +1,7 @@
 name: Validate v2 integration
 on:
   push:
-    branches: [work/v2-security-resume, work/release-validation]
+    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5]
   workflow_dispatch:
 permissions:
   contents: read

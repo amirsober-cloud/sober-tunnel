@@ -14,9 +14,10 @@ import (
 
 // Spec is the full description of a tunnel used to render a TOML config.
 type Spec struct {
-	Name      string
-	Role      string // "server" (Iran/edge that exposes ports) or "client" (kharej/origin)
-	Transport string // tcp, tcpmux, udp, kcp, ws, wss, wsmux, wssmux
+	Encryption config.EncryptionConfig
+	Name       string
+	Role       string // "server" (Iran/edge that exposes ports) or "client" (kharej/origin)
+	Transport  string // tcp, tcpmux, udp, kcp, ws, wss, wsmux, wssmux
 
 	// Preserve experimental helper settings across ordinary tunnel edits.
 	// They include credentials and must not enter generic JSON responses.
@@ -275,6 +276,7 @@ func (s Spec) Render() string {
 			p("preset = %q\n", s.Preset)
 		}
 		p("token = %q\n", s.Token)
+		s.writeEncryption(p)
 		if s.PeerAuth != "" {
 			p("peer_auth = %q\n", s.PeerAuth)
 		}
@@ -362,6 +364,7 @@ func (s Spec) Render() string {
 		p("preset = %q\n", s.Preset)
 	}
 	p("token = %q\n", s.Token)
+	s.writeEncryption(p)
 	if s.PeerAuth != "" {
 		p("peer_auth = %q\n", s.PeerAuth)
 	}
@@ -527,5 +530,30 @@ func (s Spec) writeFallbackChain(p func(string, ...any), b *strings.Builder) {
 	b.WriteString("]\n")
 	if s.FallbackDwell > 0 {
 		p("fallback_dwell = %d\n", s.FallbackDwell)
+	}
+}
+
+// writeEncryption writes the encryption keys, and only when one is set: a
+// tunnel without one keeps a file byte-identical to what it was.
+func (s Spec) writeEncryption(p func(string, ...any)) {
+	e := s.Encryption
+	if !e.Encrypted() && !e.Splash {
+		return
+	}
+	if e.Encrypted() {
+		p("encryption = %q\n", e.EncryptionMode())
+	}
+	if e.Splash {
+		p("splash = true\n")
+	}
+	if e.ShadowSNI != "" && e.EncryptionMode() == config.EncShadow {
+		p("shadow_sni = %q\n", e.ShadowSNI)
+	}
+	if len(e.Chameleon) > 0 && e.EncryptionMode() == config.EncChameleon {
+		quoted := make([]string, len(e.Chameleon))
+		for i, c := range e.Chameleon {
+			quoted[i] = fmt.Sprintf("%q", c)
+		}
+		p("chameleon = [%s]\n", strings.Join(quoted, ", "))
 	}
 }

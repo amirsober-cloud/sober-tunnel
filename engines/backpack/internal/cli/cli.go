@@ -109,6 +109,8 @@ func Run(args []string) Result {
 		return runCheck(args[1:])
 	case "link":
 		return runLink(args[1:])
+	case "assistant":
+		return runAssistant(args[1:])
 	case "proxy":
 		return runProxy(args[1:])
 	case "version":
@@ -496,7 +498,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy":
+	case "tunnel", "check", "version", "link", "proxy", "assistant":
 		return true
 	}
 	return false

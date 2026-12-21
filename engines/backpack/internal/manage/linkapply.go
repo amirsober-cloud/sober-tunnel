@@ -3,6 +3,7 @@ package manage
 import (
 	"errors"
 	"fmt"
+	"github.com/backpack/backpack/config"
 	"net"
 	"regexp"
 	"strings"
@@ -99,6 +100,19 @@ func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 	if err != nil {
 		return LinkApplied{}, err
 	}
+	// Never install a peer that silently discards a wire or forwarding mode.
+	if link.UDPOnly || link.FECAuth || link.MasqueTarget != "" || link.MasqueName != "" || (link.Speed != "" && link.Speed != "none") || link.Stripes != 0 {
+		return LinkApplied{}, fmt.Errorf("setup link needs an unsupported forwarding, FEC, MASQUE or striping mode; no configuration changed")
+	}
+	if link.Enc != "" && link.Enc != "none" && (link.Kind != "reverse" || link.Tr != "tcpmux" || !config.EncryptionAllowed(config.TCPMUX, link.Enc)) {
+		return LinkApplied{}, fmt.Errorf("unsupported setup link encryption for this transport")
+	}
+	if link.Kind == "kernel" {
+		return applyKernelLink(link, o)
+	}
+	if link.Kind == "awg" {
+		return applyAWGLink(link, o)
+	}
 	if !strings.EqualFold(link.From, "iran") {
 		return LinkApplied{}, fmt.Errorf("this link was made on a kharej server and is for the Iran side: " +
 			"paste it there, under sudo sober-tunnel → Setup from a link")
@@ -189,21 +203,7 @@ func updateReverseFromLink(link ShareLink, o LinkApplyOptions, existing string) 
 	if s.Role != "client" {
 		return LinkApplied{}, fmt.Errorf("%q is not a client tunnel", existing)
 	}
-	// Only the peer-owned wire settings come from the link. Local routing,
-	// retry timing, monitoring and capacity tuning belong to this machine.
-	s.Transport, s.RemoteAddr, s.Token = paired.Transport, paired.RemoteAddr, paired.Token
-	s.FallbackAddrs, s.FallbackTransports, s.FallbackDwell = paired.FallbackAddrs, paired.FallbackTransports, paired.FallbackDwell
-	s.MSS, s.SimpleAuth = paired.MSS, paired.SimpleAuth
-	s.PeerAuth = paired.PeerAuth
-	s.MuxVersion = paired.MuxVersion
-	s.KCPDataShards, s.KCPParityShards = paired.KCPDataShards, paired.KCPParityShards
-	clearManagedTransport(&s)
-	s.NaiveClient, s.XrayClient = paired.NaiveClient, paired.XrayClient
-	if managedTransport(link.Tr) {
-		managedClientFromLink(&s, link, host)
-		s.Proxy, s.LocalAddr, s.Interface, s.EdgeIP = "", "", "", ""
-		s.SOMark, s.LoadBalance = 0, false
-	}
+	syncWireSettings(&s, paired, link, host)
 	if why := reverseLinkClash(s); why != "" {
 		return LinkApplied{}, errors.New(why)
 	}
@@ -338,5 +338,24 @@ func AwaitLinkedTunnel(name string, within time.Duration) (connected bool, detai
 			return false, h.Detail
 		}
 		time.Sleep(time.Second)
+	}
+}
+
+func syncWireSettings(s *TunnelSpec, paired TunnelSpec, link ShareLink, host string) {
+	// Only the peer-owned wire settings come from the link. Local routing,
+	// retry timing, monitoring and capacity tuning belong to this machine.
+	s.Transport, s.RemoteAddr, s.Token = paired.Transport, paired.RemoteAddr, paired.Token
+	s.FallbackAddrs, s.FallbackTransports, s.FallbackDwell = paired.FallbackAddrs, paired.FallbackTransports, paired.FallbackDwell
+	s.MSS, s.SimpleAuth = paired.MSS, paired.SimpleAuth
+	s.PeerAuth = paired.PeerAuth
+	s.Encryption = paired.Encryption
+	s.MuxVersion = paired.MuxVersion
+	s.KCPDataShards, s.KCPParityShards = paired.KCPDataShards, paired.KCPParityShards
+	clearManagedTransport(s)
+	s.NaiveClient, s.XrayClient = paired.NaiveClient, paired.XrayClient
+	if managedTransport(link.Tr) {
+		managedClientFromLink(s, link, host)
+		s.Proxy, s.LocalAddr, s.Interface, s.EdgeIP = "", "", "", ""
+		s.SOMark, s.LoadBalance = 0, false
 	}
 }

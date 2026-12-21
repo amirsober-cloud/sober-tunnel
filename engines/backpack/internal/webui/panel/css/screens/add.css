@@ -262,7 +262,7 @@ body[data-t="light"] .dlg.add select{
 .dlg.add .modeswap button{flex:1;font:inherit;font-size:12px;font-weight:590;padding:8px 0;border-radius:8px;
   border:0;background:transparent;color:var(--mu);cursor:pointer}
 .dlg.add .modeswap button.on{background:var(--s1);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.25)}
-.dlg.add .fam{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.dlg.add .fam{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .dlg.add .fam button{text-align:left;background:var(--field);border:1px solid var(--ln);border-radius:11px;
   padding:10px 11px;cursor:pointer;transition:border-color .2s ease,background .2s ease}
 .dlg.add .fam button:hover{border-color:var(--ln2)}
@@ -469,3 +469,4 @@ body[data-accent]:not([data-accent="signal"]) .dlg.add .rp2.on .rp-load i.on{bac
 .dlg.add .rp-sets-g span{display:block;font-size:12px;font-weight:640;letter-spacing:0;color:var(--dim)}
 .dlg.add .rp-sets-g b{display:block;font-size:14px;font-weight:600;margin-top:3px;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){ .dlg.add .rp-sets-g > div{animation:none} }
+.dlg.add #apply-setup-link{margin-top:16px;width:100%;justify-content:center}

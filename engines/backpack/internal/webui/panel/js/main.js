@@ -1,3 +1,4 @@
+const assistantView = lazy(() => import('./views/assistant.js'), 'assistantView');
 /* Boot, routing and the chrome that surrounds every screen. */
 
 import { $, el } from './lib/dom.js';
@@ -101,6 +102,7 @@ function lazy(load, pick) {
     });
   };
 }
+const analysisView = lazy(() => import('./views/analysis.js'), 'analysisView');
 const connTestView = lazy(() => import('./views/conntest.js'), 'connTestView');
 const terminalView = lazy(() => import('./views/terminal.js'), 'terminalView');
 const manageView   = lazy(() => import('./views/manage.js'), 'manageView');
@@ -123,6 +125,8 @@ const supportView  = lazy(() => import('./views/support.js'), 'supportView');
 /* The four sections. Each renders into #view; the strip above them is chrome
    and belongs to no section. */
 router.route('/', overview);
+router.route('/analysis', analysisView);
+router.route('/assistant', assistantView);
 router.route('/conntest', connTestView);
 router.route('/tunnels', dashboard);
 router.route('/terminal', terminalView);
@@ -142,7 +146,7 @@ router.route('/servers', serversView);
 const PAGES = {
 	'/tunnels/camouflage': mimicView,
   '/camouflage': mimicView,
-  '/': overview, '/conntest': connTestView, '/tunnels': dashboard,
+  '/': overview, '/conntest': connTestView, '/analysis': analysisView, '/assistant': assistantView, '/tunnels': dashboard,
   '/terminal': terminalView, '/manage': manageView, '/servers': serversView,
 };
 
@@ -292,7 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /* A dialog opened over a section leaves that section marked, because it is
        still where you are. Settings is one of those dialogs now: the overview
        has a button for it, so the dock does not carry a second door to it. */
-    const at = ['/conntest', '/tunnels', '/terminal', '/manage'].find(p => path.startsWith(p))
+    const at = ['/conntest', '/analysis', '/assistant', '/tunnels', '/terminal', '/manage'].find(p => path.startsWith(p))
       || (path.startsWith('/t/') || path === '/add' ? '/tunnels'
         : PAGES[router.getHome()] && router.getHome() !== '/servers' ? router.getHome() : '/');
     document.querySelectorAll('#dock [data-dock]').forEach(b => {

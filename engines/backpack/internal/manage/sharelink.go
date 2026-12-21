@@ -66,13 +66,26 @@ const (
 // ends disagreed about it? An interface name, a socket buffer or a tunnel's own
 // name would not, so they are not here and the receiving side keeps its own.
 type ShareLink struct {
-	V     int    `json:"v"`           // format version
-	Kind  string `json:"k"`           // "reverse" or "direct"
-	From  string `json:"f"`           // "iran" or "kharej" — the side that made it
-	Name  string `json:"n,omitempty"` // a suggestion, not a requirement
-	Tok   string `json:"t"`           // the shared secret
-	Tr    string `json:"tr"`          // reverse: transport. direct: carrier
-	Encap string `json:"e,omitempty"` // direct only
+	UDPOnly      bool   `json:"uo,omitempty"`
+	FECAuth      bool   `json:"fa,omitempty"`
+	MasqueTarget string `json:"mq,omitempty"`
+	MasqueName   string `json:"mqn,omitempty"`
+	KharejAddr   string `json:"ka,omitempty"`
+	Enc          string `json:"en,omitempty"`
+	Splash       bool   `json:"spl,omitempty"`
+	ShadowSNI    string `json:"ssn,omitempty"`
+	Covers       string `json:"cv,omitempty"`
+	Speed        string `json:"spd,omitempty"`
+	Stripes      int    `json:"stn,omitempty"`
+	AWGPeer      string `json:"awgp,omitempty"`
+	KernelPeer   string `json:"krp,omitempty"`
+	V            int    `json:"v"`           // format version
+	Kind         string `json:"k"`           // "reverse" or "direct"
+	From         string `json:"f"`           // "iran" or "kharej" — the side that made it
+	Name         string `json:"n,omitempty"` // a suggestion, not a requirement
+	Tok          string `json:"t"`           // the shared secret
+	Tr           string `json:"tr"`          // reverse: transport. direct: carrier
+	Encap        string `json:"e,omitempty"` // direct only
 	// SNI is the domain the sni carrier announces. Both ends should announce
 	// the same one — each is only telling the box in front of it what to
 	// think, but two different names on one tunnel is a thing to remember for
@@ -303,7 +316,7 @@ func checkShareLink(out ShareLink) error {
 		return fmt.Errorf("the setup link is missing the token or the transport — it was not made by this version")
 	}
 	switch out.Kind {
-	case "reverse", "direct":
+	case "reverse", "direct", "awg", "kernel":
 	default:
 		return fmt.Errorf("the setup link does not say what kind of tunnel it is")
 	}
@@ -391,7 +404,7 @@ type PeerForm struct {
 // and so needs the link's Host.
 func (l ShareLink) PeerNeedsAddress() bool {
 	side := l.PeerSide()
-	return (l.Kind == "reverse" && side == "kharej") || (l.Kind == "direct" && side == "iran")
+	return ((l.Kind == "reverse" || l.Kind == "awg") && side == "kharej") || (l.Kind == "direct" && side == "iran")
 }
 
 // NeedsServerAddr reports whether the side this form builds dials the other.
@@ -441,7 +454,7 @@ func MirrorForPeer(l ShareLink) PeerForm {
 	pck := l.Kind == "direct" && l.Tr == l3.CarrierPck
 
 	if l.Kind == "reverse" {
-		f.Transport = l.Tr
+		f.Transport = linkTransport(l)
 		if managedTransport(l.Tr) {
 			f.ManagedLink = &l
 			f.Note = "Managed HTTPS setup links require the terminal and matching optional helpers."
@@ -664,6 +677,13 @@ func shareLinkWith(name, host string, cfg config.Config, x linkExtras) (string, 
 // shareLinkOf builds the link from a config in hand, which is how the direct
 // wizard shows it in its summary before the tunnel is written.
 func shareLinkOf(name, host string, cfg config.Config) (string, error) {
+	if cfg.Kernel.Enabled() {
+		return kernelLink(name, cfg.Kernel)
+	}
+	if cfg.AWG.Enabled() {
+		return awgLink(name, strings.TrimSpace(host), cfg.AWG)
+	}
+
 	if cfg.Client.Naive.Enabled() || cfg.Client.Xray.Enabled() {
 		return "", fmt.Errorf("generate the managed HTTPS setup link on Iran; server private keys cannot be reconstructed from Kharej")
 	}
@@ -713,6 +733,7 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 		l.Kind, l.From = "reverse", "iran" // the reverse server is the Iran side
 		l.Tok = cfg.Server.Token
 		l.Tr = string(cfg.Server.Transport)
+		l.setEncryption(cfg.Server.EncryptionConfig)
 		l.Port = addrPort(cfg.Server.BindAddr)
 		l.Preset = cfg.Server.Preset
 		l.Ports = strings.Join(cfg.Server.Ports, ", ")
@@ -725,7 +746,7 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 			l.Fallbacks = append(l.Fallbacks, string(t))
 		}
 		l.Dwell = cfg.Server.FallbackDwell
-		if cfg.Server.Transport == "kcp" {
+		if cfg.Server.Transport == "kcp" || cfg.Server.Transport == config.XDI {
 			l.FECData, l.FECParity = cfg.Server.DataShards, cfg.Server.ParityShards
 		}
 
@@ -733,6 +754,7 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 		l.Kind, l.From = "reverse", "kharej"
 		l.Tok = cfg.Client.Token
 		l.Tr = string(cfg.Client.Transport)
+		l.setEncryption(cfg.Client.EncryptionConfig)
 		l.Port = addrPort(cfg.Client.RemoteAddr)
 		l.Preset = cfg.Client.Preset
 		l.MSS = cfg.Client.MSS
@@ -942,4 +964,31 @@ func fieldName(goName string, spoken map[string]string) string {
 		return s
 	}
 	return goName
+}
+
+func (l *ShareLink) setEncryption(e config.EncryptionConfig) {
+	if e.Encrypted() {
+		l.Enc = e.EncryptionMode()
+	}
+	l.Splash = e.Splash
+	if e.EncryptionMode() == config.EncShadow {
+		l.ShadowSNI = e.ShadowSNI
+	}
+	if e.EncryptionMode() == config.EncChameleon {
+		l.Covers = strings.Join(e.Chameleon, ",")
+	}
+}
+
+func (l ShareLink) encryptionOf() config.EncryptionConfig {
+	return config.EncryptionConfig{Encryption: l.Enc, Splash: l.Splash, ShadowSNI: l.ShadowSNI, Chameleon: splitCovers(l.Covers)}
+}
+
+func splitCovers(list string) []string {
+	var out []string
+	for _, c := range strings.Split(list, ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }

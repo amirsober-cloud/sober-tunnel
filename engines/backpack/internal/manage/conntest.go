@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/netip"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/spooftest"
+	"github.com/backpack/backpack/internal/tunnel/kernel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/utils/network"
@@ -259,6 +261,10 @@ func ctNewSecret() string {
 func ctCaseToken(secret, kind, tr string) string {
 	m := hmac.New(sha256.New, []byte(secret))
 	m.Write([]byte("backpack-conntest/" + kind + "/" + tr))
+	if kind == "awg" {
+		// AmneziaWG's preshared key is exactly 32 bytes, base64.
+		return base64.StdEncoding.EncodeToString(m.Sum(nil))
+	}
 	return hex.EncodeToString(m.Sum(nil))[:32]
 }
 
@@ -357,6 +363,12 @@ type ConnTestResult struct {
 	TestPort     int    `json:"test_port,omitempty"`
 	// Total is how many echoes the test sends each tunnel.
 	Total int `json:"z,omitempty"`
+	// A gaming-mode row is judged on latency alone: no speed test ran, and the
+	// figures a game feels are here. Older readers ignore them.
+	Gaming   bool    `json:"g,omitempty"`
+	JitterMs int     `json:"j,omitempty"`
+	WorstMs  int     `json:"w,omitempty"`
+	LossPct  float64 `json:"l,omitempty"`
 }
 
 // Result statuses.
@@ -388,20 +400,26 @@ func ctNeedsV2Note(kind, tr string) string {
 
 // connTestCase is one tunnel under test, as the Iran side holds it.
 type connTestCase struct {
-	kind, tr   string
-	name       string
-	udp        bool   // the forwarded traffic is UDP (the udp transport)
-	entry      int    // reverse: where on this server the tunnel's users arrive
-	peerIP     string // direct: the kharej's tunnel address, where its echo listens
-	l3         l3Spec // direct: this side's spec, finished once the kharej's address is known
-	link       ShareLink
-	skip       string
+	kind, tr string
+	name     string
+	udp      bool   // the forwarded traffic is UDP (the udp transport)
+	entry    int    // reverse: where on this server the tunnel's users arrive
+	peerIP   string // direct: the kharej's tunnel address, where its echo listens
+	l3       l3Spec // direct: this side's spec, finished once the kharej's address is known
+	link     ShareLink
+	skip     string
+	// ready: the Iran engine is already running. native builds its config once
+	// the kharej's address is known (see conntestnative.go).
+	ready      bool
+	native     func(kharej string) (string, error)
+	gaming     bool            // judged on latency; see ConnTestOptions.Gaming
 	httpsProbe string          // frozen from the authenticated coordinator before measurements start
 	rtts       []time.Duration // every echo's round trip, for the recommendation
 }
 
 // ConnTestIran is a test the Iran side is running.
 type ConnTestIran struct {
+	only          map[string]bool
 	dir           string
 	link          ConnTestLink
 	cases         []*connTestCase
@@ -432,6 +450,21 @@ type ConnTestOptions struct {
 	// SpoofSrc is the forged source the IP Spoofing Tester sends from, both
 	// ways between the two servers (see ctSpoofProbe). Empty leaves it out.
 	SpoofSrc string
+	// Gaming runs the test for latency, not for throughput: each tunnel is
+	// echoed ten times a second for thirty seconds instead of once a second for
+	// a minute, no speed test runs, and the verdict ranks transports by round
+	// trip, jitter and loss — what a game feels — rather than by Mbps. The
+	// kharej needs no change.
+	Gaming bool
+	// Only names the transports to test, as the rows call them (see
+	// ConnTestTransports); every other one is left out of the test, not shown
+	// as skipped. Empty tests them all. Direct ones are tested only with
+	// Direct on, and the spoofing check is chosen by SpoofSrc, not by this.
+	Only []string
+
+	// skipNative leaves out the AmneziaWG and kernel cases, for fixtures that
+	// exercise the other carriers on a machine that cannot run them.
+	skipNative bool
 }
 
 // ConnTestSpoofSource is the forged source a Connection Test probes with.
@@ -442,6 +475,85 @@ const (
 	ctSpoofToKharej = "iran-kharej"
 	ctSpoofToIran   = "kharej-iran"
 )
+
+// ConnTestChoice is one transport a test can be limited to.
+type ConnTestChoice struct {
+	// ID is what ConnTestOptions.Only takes: "reverse/tcp", "direct/pck". The
+	// bare transport ("pck") is accepted too and stands for every kind that
+	// has it — pck and xdi are both a reverse transport and a direct carrier.
+	ID     string
+	Kind   string
+	Name   string // as the board names the row
+	Direct bool
+}
+
+// ConnTestTransports lists what a test can be limited to: every reverse
+// transport, and with direct set the direct carriers, AmneziaWG and the kernel
+// tunnels.
+func ConnTestTransports(direct bool) []ConnTestChoice {
+	var out []ConnTestChoice
+	add := func(kind, tr string) {
+		out = append(out, ConnTestChoice{ID: kind + "/" + tr, Kind: kind, Name: ctNameOf(kind, tr), Direct: kind == "direct"})
+	}
+	for _, tr := range connTestReverse {
+		add("reverse", tr)
+	}
+	if direct {
+		for _, tr := range connTestDirect {
+			add("direct", tr)
+		}
+		add("direct", "awg")
+		for _, m := range kernel.Methods() {
+			add("direct", ctKernelCaseName(m.Name))
+		}
+	}
+	return out
+}
+
+// ctOnlySet turns the names a test was limited to into a set of "kind/tr" and
+// bare "tr" entries, refusing a name that is not a transport a test has. A typo
+// that quietly tested nothing would look like a path that carries nothing.
+func ctOnlySet(names []string, direct bool) (map[string]bool, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	known, bare := map[string]bool{}, map[string]bool{}
+	var listed []string
+	for _, c := range ConnTestTransports(true) {
+		known[c.ID] = true
+		bare[strings.TrimPrefix(c.ID, c.Kind+"/")] = true
+		listed = append(listed, c.ID)
+	}
+	set := map[string]bool{}
+	for _, n := range names {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if n == "" {
+			continue
+		}
+		if !known[n] && !bare[n] {
+			return nil, fmt.Errorf("%q is not a transport the connection test has — the choices are: %s", n, strings.Join(listed, ", "))
+		}
+		set[n] = true
+	}
+	if len(set) == 0 {
+		return nil, nil
+	}
+	if !direct {
+		reverse := false
+		for _, c := range ConnTestTransports(false) {
+			reverse = reverse || set[c.ID] || set[strings.TrimPrefix(c.ID, "reverse/")]
+		}
+		if !reverse {
+			return nil, fmt.Errorf("only direct transports were chosen, and direct tests are off for this run (they need root on both servers)")
+		}
+	}
+	return set, nil
+}
+
+// wants reports whether a transport is part of this test.
+func (s *ConnTestIran) wants(kind, tr string) bool {
+	return s.only == nil || s.only[kind+"/"+tr] || s.only[tr]
+}
 
 // StartConnTestIran starts the Iran end of every tunnel under test and the
 // coordinator, and returns the link to give the kharej.
@@ -467,6 +579,10 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		return nil, "", err
 	}
 	s := &ConnTestIran{dir: dir, root: os.Geteuid() == 0}
+	if s.only, err = ctOnlySet(o.Only, o.Direct); err != nil {
+		os.RemoveAll(dir)
+		return nil, "", err
+	}
 	fail := func(err error) (*ConnTestIran, string, error) {
 		s.Close()
 		return nil, "", err
@@ -479,6 +595,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		preset = PresetTurbo
 	}
 	spoofSrc := strings.TrimSpace(o.SpoofSrc)
+	if o.Gaming || len(s.only) > 0 {
+		spoofSrc = ""
+	}
 	if spoofSrc != "" {
 		if ip := net.ParseIP(spoofSrc); ip == nil || ip.To4() == nil {
 			return fail(fmt.Errorf("%q is not an IPv4 address to forge", spoofSrc))
@@ -508,7 +627,10 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		if err := ctx.Err(); err != nil {
 			return fail(err)
 		}
-		c := &connTestCase{kind: "reverse", tr: tr, name: "ct-" + id + "-" + tr, udp: tr == "udp"}
+		if !s.wants("reverse", tr) {
+			continue
+		}
+		c := &connTestCase{kind: "reverse", tr: tr, name: "ct-" + id + "-" + strings.ReplaceAll(tr, "+", ""), udp: tr == "udp"}
 		if managedTransport(tr) {
 			s.startManagedCase(c, used, o)
 			s.cases = append(s.cases, c)
@@ -561,6 +683,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		for i, tr := range connTestDirect {
 			if err := ctx.Err(); err != nil {
 				return fail(err)
+			}
+			if !s.wants("direct", tr) {
+				continue // i still numbers the block and the interface
 			}
 			carrier := ctDirectCarrier(tr)
 			c := &connTestCase{kind: "direct", tr: tr, name: fmt.Sprintf("ct-%s-d%s", id, strings.ReplaceAll(tr, "+", ""))}
@@ -633,6 +758,15 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			s.cases = append(s.cases, c)
 		}
 	}
+	if o.Direct && !o.skipNative {
+		k := len(connTestDirect) + 1
+		if err := s.startAWGCase(ctx, id, used, k); err != nil {
+			return fail(err)
+		}
+		if err := s.startKernelCases(ctx, id, used, k+1); err != nil {
+			return fail(err)
+		}
+	}
 	// IP spoofing, checked the way Manage → IP Spoofing Tester checks it: a
 	// receiver on one server counts the probes that arrive from the forged
 	// source, the other server sends them. Once each way.
@@ -654,6 +788,8 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 	}
 
 	for _, c := range s.cases {
+		// The spoofing check counts probes; it has no round trip to rank.
+		c.gaming = o.Gaming && c.kind != "spoof"
 		if c.skip == "" && c.kind != "spoof" {
 			s.link.Cases = append(s.link.Cases, c.link)
 		}
@@ -1058,7 +1194,22 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 	}
 	s.coord.mu.Unlock()
 	for _, c := range s.cases {
-		if c.kind != "direct" || c.skip != "" {
+		if c.kind != "direct" || c.skip != "" || c.ready {
+			continue
+		}
+		if c.native != nil {
+			body, err := c.native(kharej)
+			if err == nil {
+				var e *ctEngine
+				if e, err = startCTEngine(s.dir, c.name, body); err == nil {
+					s.mu.Lock()
+					s.engines = append(s.engines, e)
+					s.mu.Unlock()
+				}
+			}
+			if err != nil {
+				c.skip = "could not start here: " + err.Error()
+			}
 			continue
 		}
 		if l3.KernelCarrier(c.l3.Carrier) {
@@ -1095,7 +1246,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		}
 	}
 	for i, c := range s.cases {
-		results[i] = ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
+		results[i] = ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: c.soak().n, Gaming: c.gaming}
 		results[i] = ctHTTPSResult(results[i], c)
 		if c.skip != "" {
 			results[i].Status, results[i].Detail = ctSkipped, c.skip
@@ -1394,8 +1545,36 @@ func (s *ConnTestIran) Close() {
 // ctProbe pushes traffic through one tunnel and judges it.
 // report is told the tunnel's state whenever it changes: after every echo,
 // and once more with the verdict, which is also returned.
+// ctSoakPlan is how many echoes a tunnel must carry and how far apart they are.
+type ctSoakPlan struct {
+	n     int
+	every time.Duration
+}
+
+// The ordinary test paces one echo a second; the gaming test samples ten times
+// a second, because a stutter lasts a fraction of one.
+//
+// The ordinary plan is built when it is asked for, not once at start: its
+// length is connTestSoak, a variable a test shortens, and a copy taken at
+// start would ignore that.
+func ctSteadySoak() ctSoakPlan { return ctSoakPlan{connTestSoak, time.Second} }
+
+var ctGamingSoak = ctSoakPlan{300, 100 * time.Millisecond}
+
+// ctGamingMaxLoss is the most loss, in percent, a gaming row can have and still
+// be called good: one echo in a hundred.
+const ctGamingMaxLoss = 1.0
+
+func (c *connTestCase) soak() ctSoakPlan {
+	if c.gaming {
+		return ctGamingSoak
+	}
+	return ctSteadySoak()
+}
+
 func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnTestResult)) ConnTestResult {
-	r := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
+	plan := c.soak()
+	r := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: plan.n, Gaming: c.gaming}
 	say := func(string) {
 		if report != nil {
 			report(r)
@@ -1445,8 +1624,8 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 	var rtt time.Duration
 	var firstLoss time.Duration
 	soakStart := time.Now()
-	for i := 0; i < connTestSoak && ctx.Err() == nil; i++ {
-		ctSleep(ctx, time.Until(soakStart.Add(time.Duration(i)*time.Second)))
+	for i := 0; i < plan.n && ctx.Err() == nil; i++ {
+		ctSleep(ctx, time.Until(soakStart.Add(time.Duration(i)*plan.every)))
 		if ctx.Err() != nil {
 			break
 		}
@@ -1482,8 +1661,8 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		c.rtts = append(c.rtts, took)
 		say("")
 	}
-	if r.Tried == connTestSoak {
-		ctSleep(ctx, time.Until(soakStart.Add(time.Duration(connTestSoak)*time.Second)))
+	if r.Tried == plan.n {
+		ctSleep(ctx, time.Until(soakStart.Add(time.Duration(plan.n)*plan.every)))
 	}
 	if conn != nil {
 		conn.Close()
@@ -1498,8 +1677,12 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		if r.OK == 0 {
 			r.Status = ctDown
 		}
-	case r.OK == connTestSoak && r.Tried == connTestSoak:
-		if c.udp {
+	case c.gaming && r.Tried == plan.n && r.OK > 0 && float64(plan.n-r.OK)/float64(plan.n)*100 <= ctGamingMaxLoss:
+		// No speed test in this mode: a row that held, with at most one echo
+		// in a hundred lost, is done.
+		r.Status = ctOK
+	case r.OK == plan.n && r.Tried == plan.n:
+		if c.udp || c.gaming {
 			r.Status = ctOK
 		} else {
 			r.Phase, r.Detail = "speed-queued", "stability passed; waiting for speed test"
@@ -1512,6 +1695,11 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		if firstLoss > 0 {
 			r.Detail = fmt.Sprintf("first loss after %.0fs", firstLoss.Seconds())
 		}
+	}
+	if c.gaming {
+		q := ctQuality(r, c.rtts)
+		r.JitterMs, r.WorstMs = int(q.Jitter.Milliseconds()), int(q.Max.Milliseconds())
+		r.LossPct = math.Round(q.LossPercent()*10) / 10
 	}
 	say("done: " + r.Status)
 	return r
@@ -2027,6 +2215,9 @@ func ctSkippableCase(value string) bool {
 	var cases []string
 	switch kind {
 	case "direct":
+		if ctIsNativeTransport(tr) {
+			return true
+		}
 		cases = connTestDirect
 	case "reverse":
 		cases = connTestReverse
@@ -2191,9 +2382,44 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	usedDirectPorts := map[int]bool{link.TCP: true, link.UDP: true, link.L3: true}
 	for i, c := range link.Cases {
 		name := c.Name
-		caseOf[name] = c.Kind + "/" + c.Tr
+		key := c.Kind + "/" + c.Tr
+		if ctNativeKind(c.Kind) {
+			// Iran's row for these is a direct one.
+			key = "direct/" + ctNativeRow(c)
+		}
+		caseOf[name] = key
 		var body string
 		switch c.Kind {
+		case "awg":
+			if !root {
+				local[key] = "needs root"
+				continue
+			}
+			peer, err := ctAWGKharej(ctx, link, c, name)
+			if err != nil {
+				local[key] = err.Error()
+				continue
+			}
+			if body, err = awgBody(peer); err != nil {
+				local[key] = err.Error()
+				continue
+			}
+			echoes.l3(ctx, hostOf(peer.Address), link.L3)
+		case "kernel":
+			if !root {
+				local[key] = "needs root"
+				continue
+			}
+			kc, err := ctKernelKharej(link, c, name)
+			if err != nil {
+				local[key] = err.Error()
+				continue
+			}
+			if body, err = kernelBody(kc); err != nil {
+				local[key] = err.Error()
+				continue
+			}
+			echoes.l3(ctx, hostOf(kc.LocalIP), link.L3)
 		case "reverse":
 			if connTestNeedsRoot(c.Tr) && !root {
 				local[c.Kind+"/"+c.Tr] = "needs root"

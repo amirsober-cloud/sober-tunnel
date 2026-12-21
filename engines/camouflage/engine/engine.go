@@ -7,6 +7,7 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/egress"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/ingress"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/logging"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/securestream"
 	"os"
 	"path/filepath"
 )
@@ -27,6 +28,7 @@ func Run(path string) error {
 		return err
 	}
 	logging.Init(false)
+	securestream.StartMetrics(abs + ".traffic.json")
 	if cfg.Role == "foreign" {
 		egress.StartForeignDaemon(cfg)
 	} else {

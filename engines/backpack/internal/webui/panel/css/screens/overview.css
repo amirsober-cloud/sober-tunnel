@@ -221,3 +221,15 @@
   .panel .tk-days i{transform:none}
   .panel .tk-split i{width:var(--w)}
 }
+
+.panel .ov-usage{margin-top:16px;padding-top:14px;border-top:1px solid var(--ln);font-variant-numeric:tabular-nums}
+.panel .ov-usage-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.panel .ov-usage-head select{margin-left:auto;width:auto;border:1px solid var(--ln);border-radius:8px;background:var(--s2);color:var(--tx);padding:6px}
+.panel .ov-transfer{display:grid;grid-template-columns:1.45fr 1fr 1fr 1fr;gap:5px;text-align:right;font-size:12px;align-items:center;padding:7px 0;color:var(--tx2)}
+.panel .ov-transfer>:first-child{text-align:left;overflow-wrap:anywhere}
+.panel .ov-transfer b,.panel .ov-transfer strong{color:var(--tx)}
+.panel .ov-usage small{display:block;color:var(--tx2);font-size:11px;line-height:1.5}
+.panel .ov-transfer progress{grid-column:1/-1;width:100%;height:4px;accent-color:var(--ac)}
+.panel #ovUsageRows{max-height:270px;overflow:auto;margin-bottom:8px}
+@media(max-width:520px){.panel .ov-transfer{font-size:11px;grid-template-columns:1.15fr 1fr 1fr 1fr}.panel .ov-usage-head{gap:6px}}
+.panel .ov-calendar{display:flex;align-items:center;gap:6px;color:var(--tx2);font-size:12px;cursor:pointer}.panel .ov-calendar input{width:auto;accent-color:var(--ac)}

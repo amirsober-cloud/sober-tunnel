@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -191,6 +192,9 @@ func TestBothFamiliesCarryRealTrafficThroughOneLinkInSequence(t *testing.T) {
 	}
 	ctRequireIPv6(t)
 	bin := filepath.Join(t.TempDir(), "backpack")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", bin, "../..")
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
@@ -201,7 +205,9 @@ func TestBothFamiliesCarryRealTrafficThroughOneLinkInSequence(t *testing.T) {
 	connTestSoak = 2
 	connTestBinary = func() (string, error) { return bin, nil }
 	defer func() { connTestReverse, connTestSoak, connTestBinary = previous, soak, binary }()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	// Both families run sequentially. Every stream carrier gets two speed passes.
+	perPath := connTestConnectWait + time.Duration(connTestSoak)*time.Second + ConnTestSpeedTime(len(connTestReverse)-1) + connTestStopWait
+	ctx, cancel := context.WithTimeout(context.Background(), 2*perPath+30*time.Second)
 	defer cancel()
 	suite, raw, err := StartConnTestSuite(ConnTestOptions{Context: ctx}, []string{"127.0.0.1", "::1"})
 	if err != nil {
@@ -235,7 +241,13 @@ func TestBothFamiliesCarryRealTrafficThroughOneLinkInSequence(t *testing.T) {
 		if path.State != "done" || path.Best.Host != path.Host || path.Best.Family != path.Family {
 			t.Errorf("path lost its identity: %+v", path)
 		}
-		if path.Best.PathMTU != 1500 {
+		// ctDontFragment is Linux-only. Other builds must report an
+		// unmeasured path rather than invent a packet size.
+		wantMTU := 1500
+		if runtime.GOOS != "linux" {
+			wantMTU = 0
+		}
+		if path.Best.PathMTU != wantMTU {
 			t.Errorf("%s MTU = %d", path.Family, path.Best.PathMTU)
 		}
 		for _, r := range path.Rows {

@@ -1,3 +1,4 @@
+import { fastest } from '../lib/review.js';
 /* Connection Test — which transports survive the path to a kharej server.
  *
  * The panel runs on the Iran server, which is the side a test starts from and
@@ -314,6 +315,7 @@ export function connTestView(ctx) {
       <section class="tl-card ct-l" id="ctLeft"></section>
       <section class="tl-card ct-r" id="ctRight">
         <div class="ct-rh" id="ctRHead"></div>
+        <div class="bench-leaders" id="ctBench" hidden></div>
         <div class="ct-list" id="ctList"></div>
         <div class="ct-rf" id="ctRFoot" hidden></div>
       </section>
@@ -377,6 +379,14 @@ export function connTestView(ctx) {
     const showRows = !fresh && (st === 'running' || st === 'done' || ((st === 'failed' || st === 'stopped') && v.rows?.length));
     const mode = (showRows ? 'rows' : (fresh ? 'idle' : st)) + ':' + (v.host || '');
     const all = v.rows || [];
+    const summary = $('#ctBench',view);
+    const metrics = [['rtt','Lowest RTT','ms',true],['mbps','Download','Mbps'],['uploadMbps','Upload','Mbps']];
+    const leaders = st === 'done' && showRows ? metrics.map(([key,label,unit,low])=>{
+      const row = fastest(all,key,low);
+      return row ? `<span><small>${label}</small><b>${esc(row.name || row.tr)} · ${esc(row.kind)}</b>${row[key]} ${unit}</span>` : '';
+    }).join('') : '';
+    summary.hidden=!leaders;
+    if (summary.innerHTML!==leaders) summary.innerHTML=leaders;
     /* Keep failed and unsupported rows visible for the selected family. */
     const final = st === 'done';
     const shown = showRows ? all : [];

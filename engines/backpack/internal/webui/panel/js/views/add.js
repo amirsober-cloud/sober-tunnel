@@ -1,3 +1,4 @@
+import { planReview } from '../lib/review.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
  * then the settings that side actually has.
  *
@@ -994,11 +995,33 @@ export function addView(ctx) {
       /* The footer says what the next press does. On the step before the last
          one it is not "continue" — it is the moment the tunnel gets built, and a
          button that does something irreversible should say so. */
+      function renderReview() {
+        const box=root.querySelector('[data-plan-review]');
+        if (!box) return;
+        try {
+          const {payload}=buildPlan();
+          const {values,warnings}=planReview(payload,store.get().tunnels || []);
+          box.textContent = ['Local review', ...values.map(([k,v])=>k+' · '+v),
+            ...warnings.map(s=>'⚠ '+s), 'Peer not checked. Complete the other end with the setup link.'].join('\n');
+        } catch(e) { box.textContent=e.message; }
+      }
+      root.addEventListener('input',renderReview);
+      root.addEventListener('change',renderReview);
+      root.addEventListener('click',()=>queueMicrotask(renderReview));
       function paintNav(at) {
         const next = root.querySelector('#nextb');
         const note = root.querySelector('#note4');
         if (!next || !root.dataset.staged) return;
         const last = root.querySelectorAll('.step[data-s]').length - 1;
+        root.querySelector('[data-plan-review]')?.remove();
+        if (at === last - 1 || (at === 1 && chosen.direction === 'direct' && nativeCarrier())) {
+          const pane=root.querySelectorAll('.step[data-s]')[at];
+          const box=document.createElement('div');
+          box.dataset.planReview='';
+          box.className='plan-review';
+          pane.append(box);
+          renderReview();
+        }
         if (at === last) {
           next.textContent = 'Close';
           next.disabled = false;
@@ -1200,14 +1223,14 @@ export function addView(ctx) {
        * when the wizard reaches its last step — which is also where the result
        * is shown, so pressing Continue on the step before it is the commit.
        */
-      async function submitTunnel() {
+      function buildPlan() {
         const nat = chosen.direction === 'direct' && nativeCarrier();
         if (nat) {
           const v = readNative(root.querySelector('#nativepane'));
           const why = nativeProblem(nat.value, v);
           if (why) throw new Error(why);
-          const made = await api.nativeCreate(nativePayload(nat.value, v));
-          return { r: made, name: made.name };
+          return { native:true, payload:nativePayload(nat.value,v) };
+
         }
 
         /* Only what applies: a hidden field belongs to the other side or the
@@ -1252,7 +1275,15 @@ export function addView(ctx) {
         }
         if (chosen.preset) payload.preset = chosen.preset;
 
-        // Only this end: the other is built from its setup link.
+        return { native:false, payload };
+      }
+
+      async function submitTunnel() {
+        const {native,payload}=buildPlan();
+        if (native) {
+          const made=await api.nativeCreate(payload);
+          return {r:made,name:made.name};
+        }
         const r = chosen.direction === 'direct'
           ? await api.directCreate(payload)
           : await api.tunnelCreate(payload);

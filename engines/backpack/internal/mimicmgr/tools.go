@@ -39,13 +39,14 @@ func ToolOptions() map[string][]ToolFlag {
 }
 
 type ToolRequest struct {
-	Name    string            `json:"name"`
-	Action  string            `json:"action"`
-	Command string            `json:"command,omitempty"`
-	Flags   map[string]string `json:"flags,omitempty"`
-	Config  json.RawMessage   `json:"config,omitempty"`
-	JobID   string            `json:"job_id,omitempty"`
-	Confirm string            `json:"confirm,omitempty"`
+	RollbackStart bool              `json:"rollbackStart,omitempty"`
+	Name          string            `json:"name"`
+	Action        string            `json:"action"`
+	Command       string            `json:"command,omitempty"`
+	Flags         map[string]string `json:"flags,omitempty"`
+	Config        json.RawMessage   `json:"config,omitempty"`
+	JobID         string            `json:"job_id,omitempty"`
+	Confirm       string            `json:"confirm,omitempty"`
 }
 
 func toolArgs(command string, values map[string]string) ([]string, error) {

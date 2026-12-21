@@ -77,6 +77,14 @@ command to carry to the other end and nothing to wait for. See
 
 *CLI: nothing. There is no Backpack state on a managed server to configure.*
 
+### Analysis — `#/analysis`
+
+Inspect a path and review reachability and latency for the selected endpoint.
+
+### Assistant — `#/assistant`
+
+Prepare the read-only MCP connection for each server. Address masking is on by default.
+
 ### Connection test — `#/conntest`
 
 The Iran side of the menu's Connection Test. Public IPv4 and IPv6 addresses on

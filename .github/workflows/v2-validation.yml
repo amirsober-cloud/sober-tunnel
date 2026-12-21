@@ -58,6 +58,8 @@ jobs:
             engines/backpack/go.sum
             engines/camouflage/go.sum
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
+      - name: Run panel tests
+        run: node --experimental-default-type=module --test engines/backpack/internal/webui/paneltest/*.test.js
       - name: Build combined distribution
         run: bash scripts/build.sh
       - uses: actions/upload-artifact@v4

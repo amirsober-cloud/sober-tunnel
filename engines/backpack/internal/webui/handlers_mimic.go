@@ -97,7 +97,7 @@ func (s *server) handleMimic(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Action == "save" {
-			err = camouflage.Save(r.Context(), req.Name, req.Config)
+			err = camouflage.SaveWithRollback(r.Context(), req.Name, req.Config, req.RollbackStart)
 		} else {
 			err = camouflage.Action(r.Context(), req.Name, req.Action)
 		}

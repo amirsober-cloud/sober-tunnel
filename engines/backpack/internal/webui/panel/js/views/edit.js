@@ -1,3 +1,4 @@
+import { changes } from '../lib/review.js';
 /* Edit one tunnel.
  *
  * The form is the preview's; the values come from /api/tunnel/settings and go
@@ -683,7 +684,21 @@ export async function editView(ctx) {
          all. It now means what it was drawn to mean. */
       const save = root.querySelector('.save, [data-save], .primary');
       if (save) {
-        const enable = () => { save.disabled = false; };
+        const formValues = () => direct ? readDirect(root) : read(root);
+        const initial = formValues();
+        const review = document.createElement('div');
+        review.className = 'plan-review';
+        review.hidden = true;
+        review.setAttribute('role','status');
+        save.parentElement.before(review);
+        const enable = () => {
+          save.disabled = false;
+          queueMicrotask(() => {
+            const names = changes(initial,formValues());
+            review.hidden = !names.length;
+            review.textContent = 'Changes to review · ' + names.join(', ');
+          });
+        };
         ['input', 'change'].forEach(ev => root.addEventListener(ev, enable));
         root.addEventListener('click', ev => {
           if (ev.target.closest('.sel, .sww, .selopt, .sw3, .sww2')) enable();

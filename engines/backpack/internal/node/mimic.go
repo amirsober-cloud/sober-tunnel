@@ -87,7 +87,7 @@ func executeMimic(req Request) Response {
 		}
 		return okBody(map[string]string{"logs": logs})
 	case "save":
-		if err := m.Save(ctx, r.Name, r.Config); err != nil {
+		if err := m.SaveWithRollback(ctx, r.Name, r.Config, r.RollbackStart); err != nil {
 			return failf("%v", err)
 		}
 	case "start", "stop", "restart", "delete":

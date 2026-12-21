@@ -128,6 +128,12 @@ func (m *Manager) Read(name string) (json.RawMessage, error) {
 // A running instance must be stopped before editing, so failed edits cannot
 // leave live state and persisted state disagreeing.
 func (m *Manager) Save(ctx context.Context, name string, data json.RawMessage) error {
+	return m.SaveWithRollback(ctx, name, data, false)
+}
+
+// SaveWithRollback optionally undoes a new installation if systemd rejects
+// the initial start. Existing instances keep their last saved settings.
+func (m *Manager) SaveWithRollback(ctx context.Context, name string, data json.RawMessage, rollback bool) error {
 	if err := CheckName(name); err != nil {
 		return err
 	}
@@ -197,7 +203,29 @@ func (m *Manager) Save(ctx context.Context, name string, data json.RawMessage) e
 		// Start only newly created instances. Editing a deliberately stopped
 		// instance must not unexpectedly bring it online.
 		if _, err := m.command(ctx, "systemctl", "enable", "--now", m.unit(name)); err != nil {
-			return fmt.Errorf("configuration saved, but automatic start failed; use Start or Logs for this instance: %w", err)
+			if !rollback {
+				return fmt.Errorf("configuration saved, but automatic start failed; use Start or Logs for this instance: %w", err)
+			}
+			failure := fmt.Errorf("automatic start failed: %w", err)
+			// A pre-existing unit may have been enabled by its owner. Never disable
+			// or remove it as part of undoing a failed first start.
+			if !os.IsNotExist(unitErr) {
+				return errors.Join(failure, errors.New("pre-existing unit and configuration retained for manual recovery"))
+			}
+			cleanup, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			if _, stopErr := m.command(cleanup, "systemctl", "disable", "--now", m.unit(name)); stopErr != nil {
+				return errors.Join(failure, fmt.Errorf("rollback could not disable service, files retained: %w", stopErr))
+			}
+			if restoreErr := restoreFile(unitPath, oldUnit, unitErr, 0644); restoreErr != nil {
+				return errors.Join(failure, restoreErr)
+			}
+			configErr := restoreFile(m.configPath(name), oldConfig, cfgErr, 0600)
+			_, reloadErr := m.command(cleanup, "systemctl", "daemon-reload")
+			if configErr != nil || reloadErr != nil {
+				return errors.Join(failure, errors.New("automatic rollback incomplete"), configErr, reloadErr)
+			}
+			return fmt.Errorf("%w (new service and configuration removed)", failure)
 		}
 	}
 	return nil

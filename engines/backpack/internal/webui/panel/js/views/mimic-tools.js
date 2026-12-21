@@ -32,6 +32,7 @@ export function mimicView(ctx) {
       <form id="mimic-form"><div id="mimic-fields" class="mimic-fields"></div><details><summary>Advanced protocol, pool, SOCKS, TUN and gateway settings</summary><div id="mimic-advanced" class="mimic-fields"></div></details><button type="submit">Build validated preview</button></form>
       <p class="mimic-help">New exits use the native Persona defaults. Set individual protocol ports under Advanced if another service owns them. A pairing token fills the hub’s foreign IP, protocol ports and persona. SOCKS binds to 127.0.0.1 by default.</p>
       <details id="mimic-preview"><summary>Configuration preview / advanced JSON editor</summary><textarea id="mimic-config" spellcheck="false" rows="18"></textarea></details>
+      <label><input id="mimic-rollback" type="checkbox"> Remove a new service and its configuration if the first start fails</label>
       <div class="mimic-actions"><button id="mimic-save">Validate and save</button><button id="mimic-preflight">Preflight checks</button><button data-mimic-action="start">Start</button><button data-mimic-action="stop">Stop</button><button data-mimic-action="restart">Restart</button><button id="mimic-logs">Logs</button><button data-mimic-action="delete">Delete</button></div>
       <p id="mimic-result" role="status" aria-live="polite"></p><pre id="mimic-output" tabindex="0"></pre><button id="mimic-copy">Copy result</button>
       <section><h3>Camouflage traffic</h3><p id="mimic-traffic-status">Select an instance to view traffic.</p><svg id="mimic-traffic-chart" viewBox="0 0 600 140" role="img" aria-label="Camouflage send and receive rates" style="width:100%;height:140px"><polyline id="mimic-tx" fill="none" stroke="#f59e0b" stroke-width="2"/><polyline id="mimic-rx" fill="none" stroke="#22c55e" stroke-width="2"/></svg><small>Orange: sent · Green: received · bytes/s · recent 2 minutes</small></section><section><h3>Diagnostics</h3><p>Tests run on the selected server and use the saved configuration. A completed run may contain failed checks; read each result.</p><label>Diagnostic<select id="mimic-diagnostic"></select></label><div id="mimic-test-fields" class="mimic-fields"></div><button id="mimic-run">Run diagnostic</button><p id="mimic-job" role="status"></p><pre id="mimic-test-output" tabindex="0"></pre></section>
@@ -117,12 +118,12 @@ function operation(command) {
  }
 }
   function fresh() {
-    savedConfig=null;networkDefaults={};selectedAlias='';get('mimic-edit-node-label').hidden=true;clearTimeout(trafficTimer);trafficPrevious=null;trafficSamples=[];clearTimeout(poll);job=null;current='';get('mimic-name').value='';get('mimic-name').readOnly=false;
+    savedConfig=null;networkDefaults={};selectedAlias='';get('mimic-edit-node-label').hidden=true;clearTimeout(trafficTimer);trafficPrevious=null;trafficSamples=[];clearTimeout(poll);job=null;current='';get('mimic-rollback').checked=false;get('mimic-rollback').disabled=false;get('mimic-name').value='';get('mimic-name').readOnly=false;
     get('mimic-heading').textContent='New tunnel';get('mimic-config').value='';get('mimic-job').textContent='';get('mimic-test-output').textContent='';get('mimic-xui-output').textContent='';xui=[];xuiNode.replaceChildren();output('');message('');operation('setup-foreign');
   }
   async function select(instance) {
     const result=await api.mimicSettings(instance,node);if(closed)return;
-    clearTimeout(poll);job=null;current=result.name;get('mimic-name').value=current;get('mimic-name').readOnly=true;
+    clearTimeout(poll);job=null;current=result.name;get('mimic-name').value=current;get('mimic-name').readOnly=true;get('mimic-rollback').checked=false;get('mimic-rollback').disabled=true;
     get('mimic-heading').textContent=current;get('mimic-config').value=JSON.stringify(result.config,null,2);
     clearTimeout(trafficTimer); trafficPrevious=null; trafficSamples=[]; pollTraffic(current,node);
     savedConfig=result.config;networkDefaults=result.network_defaults||{};selectedAlias=result.config.foreign_nodes?.[0]?.alias||'';
@@ -182,8 +183,8 @@ function operation(command) {
       if(closed)return;
       config=result.config;get('mimic-config').value=JSON.stringify(config,null,2);
     }
-    await api.mimicAction({name:name(),action:'save',config},node);if(closed)return;
-    current=name();get('mimic-name').readOnly=true;savedConfig=config;operation(command);message('Saved. Start the tunnel to apply the saved configuration.');await load();
+    await api.mimicAction({name:name(),action:'save',config,rollbackStart:!current && get('mimic-rollback').checked},node);if(closed)return;
+    current=name();get('mimic-name').readOnly=true;get('mimic-rollback').checked=false;get('mimic-rollback').disabled=true;savedConfig=config;operation(command);message('Saved. Check service status before starting a stopped instance.');await load();
   }));
   async function preflight() {
     const checks=await api.mimicAction({name:saved(),action:'preflight'},node);

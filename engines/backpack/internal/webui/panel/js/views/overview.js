@@ -345,6 +345,7 @@ export function overview(ctx) {
         <div id="ovFacts"></div>
       </div>
 
+      <section class="tk" id="ovRoutes" hidden></section>
       <section class="tk ov-cam-traffic" id="ovCamTraffic" hidden><a href="#/camouflage">Camouflage traffic →</a><p id="ovCamRate">Waiting for Camouflage traffic…</p><svg viewBox="0 0 600 120" role="img" aria-label="Camouflage sent and received bytes per second"><polyline id="ovCamTx" fill="none" stroke="#f59e0b" stroke-width="2"/><polyline id="ovCamRx" fill="none" stroke="#22c55e" stroke-width="2"/></svg><small>Orange: sent · Green: received</small></section>
 
       ${footer()}
@@ -383,6 +384,16 @@ export function overview(ctx) {
     const state = store.get();
     const s = state.stats || {};
     const tuns = state.tunnels || [];
+    const routes=tuns.map(t=>[t.name, t.role, t.carrier || t.transport, isUp(t), t.state, t.ping, t.peerLocation || t.peerCountry || t.peerIP]);
+    region('ovRoutes',JSON.stringify(routes),routes.length ? `
+      <div class="ov-usage-head"><b>Tunnel paths</b><a href="#/analysis">Analysis ↗</a></div>
+      <div class="path-list">${routes.map(([name,role,transport,up,state,ping,peer])=>`
+        <div class="path-row ${up?'active':''}">
+          <span><b>${esc(name)}</b><small>Local · ${esc(role || 'endpoint')}</small></span>
+          <span class="path-track"><small>${esc(transport || '—')}</small><i></i><small>${esc(state || 'unknown')}${up && Number.isFinite(ping) && ping>=0?' · '+ping+' ms':''}</small></span>
+          <span>${esc(peer || 'Peer unknown')}</span>
+        </div>`).join('')}</div>` : '');
+    el('ovRoutes').hidden=!routes.length;
     const up = tuns.filter(isUp).length + (s.camouflage?.running || 0);
     const tunnelCount = tuns.length + (s.camouflage?.total || 0);
     const nodes = fleet?.nodes || [];
@@ -455,7 +466,8 @@ export function overview(ctx) {
      only when something is wrong is a row people believe. */
   api.autoBackup().then(b => { backup = b; paint(); }).catch(() => {});
 
-  let report, period='today', loading=false, closed=false, next=0;
+  const DAY_TOTALS_TTL = 60000;
+  let report, period='today', asked=false, closed=false, dayTotalsAt=0, retryAt=0;
   const drawUsage = () => {
     if (!report || closed) return;
     const persian = el('ovPersian').checked;
@@ -478,19 +490,20 @@ export function overview(ctx) {
   el('ovPersian').onchange=drawUsage;
   el('ovPeriod').onchange = e => { period=e.target.value; drawUsage(); };
   async function refreshUsage() {
-    if (closed || loading || Date.now()<next) return;
-    loading=true;
+    if (closed || asked || Date.now()<retryAt || Date.now()-dayTotalsAt<DAY_TOTALS_TTL) return;
+    asked = true;
     try {
       const result = await api.usage();
       if (closed) return;
       report=result;
-      el('ovDays').innerHTML=dayBars(chartTotals(report),report.today);
+      const dayTotals = [...chartTotals(report)];
+      region('ovDays', JSON.stringify([dayTotals, report.today]), dayBars(new Map(dayTotals), report.today));
       drawUsage();
-      next=Date.now()+60000;
+      dayTotalsAt = Date.now();
     } catch {
       if (!closed) el('ovUsageNote').textContent=report ? 'Refresh failed · Showing previous readings' : 'Usage unavailable · Retrying shortly';
-      next=Date.now()+15000;
-    } finally { loading=false; }
+      retryAt = Date.now()+15000;
+    } finally { asked = false; }
   }
   const stop = store.subscribe(refreshUsage);
   ctx.setTeardown(() => { closed=true; unsub(); stop(); });

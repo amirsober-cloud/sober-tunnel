@@ -364,3 +364,11 @@ them both ends have to agree on. This says what exists.
 ---
 
 *Generated from `config/` on 2026-12-20. Last verified against SoberLinkPack v0.4.19.*
+
+### Forwarded UDP flow limits
+
+On the side forwarding ports in an L3 tunnel, use **Edit → Direct** to set
+`max_udp_flows` across all listeners and `udp_flows_per_ip` per source IP.
+Both default to zero (unlimited). Existing flows continue at capacity.
+The shared `max_connections` limit still covers TCP and UDP. Routed packets
+outside these forwarded ports are unaffected. These are local settings.

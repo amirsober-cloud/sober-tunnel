@@ -63,6 +63,7 @@ type ForwardStats struct {
 
 // Forwarder serves the configured port mappings.
 type Forwarder struct {
+	udpSlots  udpBudget
 	mappings  []portmap.Mapping
 	acceptUDP bool
 	log       *logrus.Logger
@@ -139,6 +140,7 @@ func NewForwarder(cfg Config, log *logrus.Logger) (*Forwarder, error) {
 		log = logrus.StandardLogger()
 	}
 	return &Forwarder{
+		udpSlots:  udpBudget{total: cfg.MaxUDPFlows, perIP: cfg.UDPFlowsPerIP},
 		mappings:  mappings,
 		acceptUDP: cfg.AcceptUDP,
 		log:       log,
@@ -544,8 +546,13 @@ func (f *Forwarder) udpFlowFor(
 		return nil, errors.New("the connection limit is reached")
 	}
 
+	if !f.udpSlots.acquire(client) {
+		f.limiter.Release()
+		return nil, errors.New("UDP flow limit reached")
+	}
 	conn, member, err := pool.dial(ctx, "udp")
 	if err != nil {
+		f.udpSlots.release(client)
 		f.limiter.Release()
 		return nil, err
 	}
@@ -560,6 +567,7 @@ func (f *Forwarder) udpFlowFor(
 	if actual, loaded := flows.LoadOrStore(key, flow); loaded {
 		flow.close()
 		member.done()
+		f.udpSlots.release(client)
 		f.limiter.Release()
 		return actual.(*udpFlow), nil
 	}
@@ -587,6 +595,7 @@ func (f *Forwarder) pumpUDPReplies(
 		f.stats.active.Add(-1)
 		// Paired with the Acquire in udpFlowFor. This pump is where a flow ends
 		// however it ends, so it is the one place the slot is given back.
+		f.udpSlots.release(client)
 		f.limiter.Release()
 	}()
 

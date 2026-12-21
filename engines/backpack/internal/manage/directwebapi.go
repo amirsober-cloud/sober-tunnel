@@ -559,8 +559,11 @@ type DirectSettings struct {
 	Ports        string `json:"ports"`
 	AcceptUDP    bool   `json:"acceptUdp"`
 
-	MaxConnections int `json:"maxConnections"`
-	BandwidthMbps  int `json:"bandwidthMbps"`
+	UDPBudget      bool `json:"udpBudget"`
+	MaxUDPFlows    int  `json:"maxUdpFlows"`
+	UDPFlowsPerIP  int  `json:"udpFlowsPerIp"`
+	MaxConnections int  `json:"maxConnections"`
+	BandwidthMbps  int  `json:"bandwidthMbps"`
 
 	// Carriers is what the carrier menu offers: the panel's own list, plus
 	// this tunnel's carrier when it is one the panel does not offer itself
@@ -619,6 +622,8 @@ type DirectEdit struct {
 	Preset         *string `json:"preset"`
 	MTU            *int    `json:"mtu"`
 	AutoMTU        *bool   `json:"autoMtu"`
+	MaxUDPFlows    *int    `json:"maxUdpFlows"`
+	UDPFlowsPerIP  *int    `json:"udpFlowsPerIp"`
 	MaxConnections *int    `json:"maxConnections"`
 	BandwidthMbps  *int    `json:"bandwidthMbps"`
 
@@ -718,7 +723,9 @@ func directSettingsFrom(name string, l config.L3Config) DirectSettings {
 		Preset:     orDefault(l.Preset, PresetTurbo),
 		Ports:      strings.Join(l.Ports, ", "),
 
-		AcceptUDP:      l.AcceptUDP,
+		AcceptUDP:   l.AcceptUDP,
+		UDPBudget:   true,
+		MaxUDPFlows: l.MaxUDPFlows, UDPFlowsPerIP: l.UDPFlowsPerIP,
 		MaxConnections: l.MaxConnections,
 		BandwidthMbps:  l.BandwidthMbps,
 
@@ -1058,6 +1065,15 @@ func applyDirectEdit(l config.L3Config, e DirectEdit) (config.L3Config, error) {
 		v := *e.AutoMTU
 		l.AutoMTU = &v
 	}
+	if e.MaxUDPFlows != nil {
+		l.MaxUDPFlows = *e.MaxUDPFlows
+	}
+	if e.UDPFlowsPerIP != nil {
+		l.UDPFlowsPerIP = *e.UDPFlowsPerIP
+	}
+	if l.MaxUDPFlows < 0 || l.UDPFlowsPerIP < 0 {
+		return l, fmt.Errorf("UDP flow limits cannot be negative")
+	}
 	if e.MaxConnections != nil {
 		l.MaxConnections = *e.MaxConnections
 	}
@@ -1138,8 +1154,9 @@ func directSpecFrom(name string, l config.L3Config) l3Spec {
 		SockBuf:   l.SockBuf, MSSClamp: l.MSSClamp,
 		FECData: l.FECData, FECParity: l.FECParity,
 		Preset: l.Preset, TxQueueLen: l.TxQueueLen, Qdisc: l.Qdisc,
-		Ports:          l.Ports,
-		AcceptUDP:      l.AcceptUDP,
+		Ports:       l.Ports,
+		AcceptUDP:   l.AcceptUDP,
+		MaxUDPFlows: l.MaxUDPFlows, UDPFlowsPerIP: l.UDPFlowsPerIP,
 		MaxConnections: l.MaxConnections,
 		BandwidthMbps:  l.BandwidthMbps,
 		Spoof:          l.SpoofConfig,

@@ -53,6 +53,18 @@ try {
   await evaluate(`document.querySelector('#pw').value=${JSON.stringify(cfg.password)};document.querySelector('form').requestSubmit();true`);
   await until("document.querySelector('#panel') && !document.querySelector('#panel').hidden");
   await until("document.querySelector('#ovCamRate')?.textContent.includes('Camouflage cores running')");
+  await until("document.querySelector('#ovUsageNote')?.textContent.includes('UTC') && document.querySelector('#ovRoutes')?.textContent.includes('browser-wss')");
+  await evaluate("document.querySelector('#ovPersian').click();true");
+  await until("document.querySelector('#ovUsageNote').textContent.includes('Saturday')");
+  await evaluate("location.hash='/assistant';true");
+  await until("document.querySelector('#asJson')?.textContent.includes('sober-tunnel')");
+  assert(await evaluate("!document.querySelector('#asOpen').checked && !document.querySelector('#asJson').textContent.includes('--mcp-unmasked')"),'Assistant must start masked');
+  await evaluate("location.hash='/analysis';true");
+  await until("document.querySelector('#paHost') && document.querySelector('#paPort')");
+  await evaluate("location.hash='/conntest';true");
+  await until("document.querySelector('#ctMode [data-mode=gaming]')");
+  await evaluate("document.querySelector('#ctMode [data-mode=gaming]').click();true");
+  await until("!document.querySelector('#ctModeNote').hidden");
   await evaluate("location.hash='/tunnels';true");
   await until("document.querySelector('#mimic-fleet .sb')");
   await until("document.querySelector('[data-name=browser-wss] [data-act=edit]') && document.querySelector('[data-name=browser-wss] [data-do=restart]')");

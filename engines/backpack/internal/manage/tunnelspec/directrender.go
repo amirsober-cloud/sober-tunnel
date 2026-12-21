@@ -35,24 +35,25 @@ type L3Spec struct {
 	Addr      string
 	// GRELocal is this server's own address for a kernel GRE link. Empty, the
 	// usual case, lets the engine take the source of the route to Addr.
-	GRELocal       string
-	Token          string
-	Iface          string
-	LocalIP        string
-	PeerIP         string
-	MTU            int
-	AutoMTU        *bool
-	SockBuf        int
-	FECData        int
-	FECParity      int
-	MSSClamp       int
-	Preset         string
-	TxQueueLen     int
-	Qdisc          string
-	Ports          []string
-	AcceptUDP      bool
-	MaxConnections int
-	BandwidthMbps  int
+	GRELocal                   string
+	Token                      string
+	Iface                      string
+	LocalIP                    string
+	PeerIP                     string
+	MTU                        int
+	AutoMTU                    *bool
+	SockBuf                    int
+	FECData                    int
+	FECParity                  int
+	MSSClamp                   int
+	Preset                     string
+	TxQueueLen                 int
+	Qdisc                      string
+	Ports                      []string
+	AcceptUDP                  bool
+	MaxConnections             int
+	MaxUDPFlows, UDPFlowsPerIP int
+	BandwidthMbps              int
 
 	// Carried whole rather than field by field, because these are the keys the
 	// wizard never asks about and the editor must not lose.
@@ -190,6 +191,12 @@ func (s L3Spec) Render() string {
 		b.WriteString("# simply carries whatever is routed into the interface.\n")
 		writeKV(&b, "ports", tomlList(s.Ports))
 		writeKV(&b, "accept_udp", fmt.Sprint(s.AcceptUDP))
+		if s.MaxUDPFlows > 0 {
+			writeKV(&b, "max_udp_flows", fmt.Sprint(s.MaxUDPFlows))
+		}
+		if s.UDPFlowsPerIP > 0 {
+			writeKV(&b, "udp_flows_per_ip", fmt.Sprint(s.UDPFlowsPerIP))
+		}
 		if s.MaxConnections > 0 || s.BandwidthMbps > 0 {
 			b.WriteString("\n# Caps on the forwarded ports only. Zero means unlimited.\n")
 			writeKV(&b, "max_connections", fmt.Sprint(s.MaxConnections))
@@ -287,6 +294,12 @@ func (s L3Spec) renderPck() string {
 		b.WriteString("# names the target it wants.\n")
 		writeKV(&b, "ports", tomlList(s.Ports))
 		writeKV(&b, "accept_udp", fmt.Sprint(s.AcceptUDP))
+		if s.MaxUDPFlows > 0 {
+			writeKV(&b, "max_udp_flows", fmt.Sprint(s.MaxUDPFlows))
+		}
+		if s.UDPFlowsPerIP > 0 {
+			writeKV(&b, "udp_flows_per_ip", fmt.Sprint(s.UDPFlowsPerIP))
+		}
 		if s.MaxConnections > 0 || s.BandwidthMbps > 0 {
 			b.WriteString("\n# Caps on the forwarded ports only. Zero means unlimited.\n")
 			writeKV(&b, "max_connections", fmt.Sprint(s.MaxConnections))
@@ -371,6 +384,12 @@ func (s L3Spec) renderGRE() string {
 		b.WriteString("# simply carries whatever is routed into the interface.\n")
 		writeKV(&b, "ports", tomlList(s.Ports))
 		writeKV(&b, "accept_udp", fmt.Sprint(s.AcceptUDP))
+		if s.MaxUDPFlows > 0 {
+			writeKV(&b, "max_udp_flows", fmt.Sprint(s.MaxUDPFlows))
+		}
+		if s.UDPFlowsPerIP > 0 {
+			writeKV(&b, "udp_flows_per_ip", fmt.Sprint(s.UDPFlowsPerIP))
+		}
 		if s.MaxConnections > 0 || s.BandwidthMbps > 0 {
 			b.WriteString("\n# Caps on the forwarded ports only. Zero means unlimited.\n")
 			writeKV(&b, "max_connections", fmt.Sprint(s.MaxConnections))

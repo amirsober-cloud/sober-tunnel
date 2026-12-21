@@ -154,7 +154,8 @@ type Config struct {
 	// MaxConnections caps simultaneous forwarded connections (0 = unlimited).
 	// It applies to the forwarder only: the tunnel itself carries whatever the
 	// kernel routes into the interface, which has no connections to count.
-	MaxConnections int
+	MaxConnections             int
+	MaxUDPFlows, UDPFlowsPerIP int
 
 	// BandwidthMbps caps forwarded throughput in Mbit/s (0 = unlimited). Same
 	// scope as MaxConnections, and for the same reason.
@@ -195,6 +196,9 @@ type Config struct {
 // Validate fills in what was left out and refuses what cannot work. It is
 // called before anything is opened, so a bad config costs nothing.
 func (c *Config) Validate() error {
+	if c.MaxUDPFlows < 0 || c.UDPFlowsPerIP < 0 {
+		return fmt.Errorf("UDP flow limits cannot be negative")
+	}
 	c.Mode = strings.ToLower(strings.TrimSpace(c.Mode))
 	switch c.Mode {
 	case ModeDial, ModeListen:
@@ -409,7 +413,8 @@ func ConfigFromTable(table config.L3Config) (Config, error) {
 		Ports:          table.Ports,
 		AcceptUDP:      table.AcceptUDP,
 		MaxConnections: table.MaxConnections,
-		BandwidthMbps:  table.BandwidthMbps,
+		MaxUDPFlows:    table.MaxUDPFlows, UDPFlowsPerIP: table.UDPFlowsPerIP,
+		BandwidthMbps: table.BandwidthMbps,
 		// Read only by the carrier they belong to; ignored otherwise.
 		Preset:           table.Preset,
 		PckConns:         table.PckConns,

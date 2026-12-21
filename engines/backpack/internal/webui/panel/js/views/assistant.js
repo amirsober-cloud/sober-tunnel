@@ -80,8 +80,9 @@ export function assistantView(ctx) {
   $('#asCopyJson', view).addEventListener('click', e => { copyText(json()); flashCopied(e.currentTarget); });
   $('#asCopyCli', view).addEventListener('click', e => { copyText(cli()); flashCopied(e.currentTarget); });
 
+  const toolList = $('#asTools', view);
   api.assistant().then(d => {
-    $('#asTools', view).innerHTML = (d.tools || []).map(t =>
+    toolList.innerHTML = (d.tools || []).map(t =>
       `<div><code>${esc(t.name)}</code><span>${esc(t.description)}</span></div>`).join('');
-  }).catch(() => { $('#asTools', view).innerHTML = '<span class="tl-sub">The list could not be read.</span>'; });
+  }).catch(() => { toolList.innerHTML = '<span class="tl-sub">The list could not be read.</span>'; });
 }

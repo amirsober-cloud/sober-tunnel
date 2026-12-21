@@ -501,6 +501,7 @@ function pckMarkup(set) {
     field('pckKcpSndWnd', 'Send window (packets)') + field('pckKcpRcvWnd', 'Receive window (packets)') +
     field('pckKcpMtu', 'Packet size (bytes)', '576 to 1450. Packets are not fragmented.') +
     menu('pckKcpBlock', 'Cipher', 'From the preset (aes)') + `</div></div></div>` +
+    (ports && set.udpBudget ? '<div class="two">' + field('maxUdpFlows','UDP flows','Across all forwarded ports. Zero is unlimited.') + field('udpFlowsPerIp','UDP flows per IP','Zero is unlimited.') + '</div>' : '') +
     (ports ? `<div class="two">${field('maxConnections', 'Max connections', '0 is no limit.')}` +
       `${field('bandwidthMbps', 'Bandwidth (Mbit/s)', '0 is no limit.')}</div>` : '') +
     `</div>`;
@@ -525,12 +526,13 @@ function directMarkup(set) {
     sw('autoMtu', 'Auto MTU', 'Measure the path and correct the MTU once up.') +
     (gre ? '' : sw('fec', 'Error correction (FEC)', 'Spare packets repair loss. Both ends must match.')) +
     (set.carrier === 'spoof' ? sw('stealth', 'Stealth', 'Padding and header cosmetics. Both ends must match.') : '') +
+    (ports && set.udpBudget ? '<div class="two">' + field('maxUdpFlows','UDP flows','Across all forwarded ports. Zero is unlimited.') + field('udpFlowsPerIp','UDP flows per IP','Zero is unlimited.') + '</div>' : '') +
     (ports ? `<div class="two">${field('maxConnections', 'Max connections', '0 is no limit.')}` +
       `${field('bandwidthMbps', 'Bandwidth (Mbit/s)', '0 is no limit.')}</div>` : '') +
     `</div>`;
 }
 
-const DIRECT_NUMBERS = new Set(['mtu', 'maxConnections', 'bandwidthMbps',
+const DIRECT_NUMBERS = new Set(['mtu', 'maxUdpFlows', 'udpFlowsPerIp', 'maxConnections', 'bandwidthMbps',
   'pckConns', 'pckKcpMtu', 'pckKcpSndWnd', 'pckKcpRcvWnd']);
 
 const directBaseline = new WeakMap();

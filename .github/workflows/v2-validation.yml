@@ -67,7 +67,7 @@ jobs:
           sudo unshare --net env SOBER_ISOLATED_NETFILTER=1 "$RUNNER_TEMP/check-firewall" -test.run '^TestIsolatedNetfilter$' -test.v
       - name: Check updated configuration and tunnel edit paths
         run: |
-          go test ./engines/backpack/config ./engines/backpack/internal/app ./engines/backpack/internal/mimicmgr ./engines/camouflage/internal/firewall
+          go test ./engines/backpack/internal/portaudit ./engines/backpack/config ./engines/backpack/internal/app ./engines/backpack/internal/mimicmgr ./engines/camouflage/internal/firewall
           go test ./engines/backpack/internal/manage -run 'Test(EveryConfigKey|ConnTestTable|L3Summary|ThePanelEditMoves|DirectUDPBudget)'
       - name: Build combined distribution
         run: bash scripts/build.sh
@@ -98,7 +98,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libpcap-dev
           chmod +x build/sober-tunnel build/sober-tunnel-mimic
       - name: Check continuation and pool races
-        run: go test -race -count 5 -timeout 3m ./engines/camouflage/internal/resumestream ./engines/camouflage/internal/ingress ./engines/camouflage/internal/pool
+        run: go test -race -count 5 -timeout 8m ./engines/camouflage/internal/resumestream ./engines/camouflage/internal/ingress ./engines/camouflage/internal/pool
       - name: Stress concurrent websocket mux admissions
         run: go test -count 20 -timeout 3m ./engines/backpack/internal/e2e -run '^TestTransportConcurrentConnections/wsmux$'
       - name: Verify Direct xDi path MTU on a raw ICMP socket

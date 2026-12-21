@@ -3,6 +3,7 @@ package manage
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/backpack/backpack/internal/manage/core"
 	"math"
 	"math/rand"
 	"net"
@@ -1081,7 +1082,7 @@ func TunnelSettingsOf(name string) (TunnelSettings, error) {
 func Start(name string) error { return StartService(app.ServiceName(name)) }
 
 // Stop stops the named tunnel's service.
-func Stop(name string) error { return StopService(app.ServiceName(name)) }
+func Stop(name string) error { return core.StopTunnel(name) }
 
 // Restart restarts the named tunnel's service.
 func Restart(name string) error { return RestartService(app.ServiceName(name)) }

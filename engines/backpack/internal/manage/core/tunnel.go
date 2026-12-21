@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -128,6 +129,23 @@ func LoadTunnelConfig(name string) (config.Config, error) {
 	}
 	_, err := toml.DecodeFile(app.ConfigPath(name), &cfg)
 	return cfg, err
+}
+
+// StopTunnel waits for systemd before reclaiming tagged rules after an
+// unclean exit. Never scan unrelated tunnel owners on this path.
+func StopTunnel(name string) error {
+	if err := CheckName(name); err != nil {
+		return err
+	}
+	cfg, err := LoadTunnelConfig(name)
+	if stopErr := StopService(app.ServiceName(name)); stopErr != nil {
+		return stopErr
+	}
+	if err != nil {
+		return fmt.Errorf("stopped, but cannot identify firewall ownership: %w", err)
+	}
+	network.CleanupPckGuards(cfg.Server.Token, cfg.Client.Token, cfg.L3.Token)
+	return nil
 }
 
 // Delete removes a tunnel: stops/disables the service, deletes the unit,

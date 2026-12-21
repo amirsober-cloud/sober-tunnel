@@ -130,6 +130,10 @@ func (m *Manager) HostAction(ctx context.Context, r ToolRequest) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if r.Command == "open-firewall" {
+		status, err := m.command(ctx, "systemctl", "is-active", m.unit(r.Name))
+		if err != nil || strings.TrimSpace(string(status)) != "active" {
+			return nil, fmt.Errorf("start this instance before opening its firewall ports")
+		}
 		if err := atomicWrite(filepath.Join(m.UnitDir, m.unit(r.Name)), []byte(m.UnitFor(r.Name)), 0644); err != nil {
 			return nil, err
 		}

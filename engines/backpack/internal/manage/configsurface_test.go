@@ -38,6 +38,7 @@ var engineDirs = []string{
 	"../server",
 	"../client",
 	"../tunnel",
+	"../plain",
 	"../utils",
 	"../web",
 	"../socks",

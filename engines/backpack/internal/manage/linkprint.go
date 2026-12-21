@@ -21,7 +21,7 @@ import (
 func InstallCommand(link string) string {
 	// The published release may predate managed HTTPS link support. Installing
 	// it here would replace the matching test build and lose the optional helpers.
-	if l, err := DecodeShareLink(link); err == nil && (managedTransport(l.Tr) || l.Kind == "awg" || l.Kind == "kernel" || l.Enc != "" || l.Tr == "xdi") {
+	if l, err := DecodeShareLink(link); err == nil && (managedTransport(l.Tr) || l.Kind == "awg" || l.Kind == "kernel" || l.Enc != "" || (l.Kind == "reverse" && l.Tr == "xdi")) {
 		return ""
 	}
 	return fmt.Sprintf("bash <(curl -fsSL https://raw.githubusercontent.com/%s/%s/main/install.sh) link apply '%s'",

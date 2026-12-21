@@ -682,6 +682,10 @@ func directSettingsFrom(name string, l config.L3Config) DirectSettings {
 	family := carrierFamily(carrier)
 	var carriers []map[string]string
 	for _, c := range PanelDirectCarriers() {
+		// Native engines have their own configuration and cannot be selected in an L3 edit.
+		if c["native"] != "" {
+			continue
+		}
 		// A removed carrier has no family of its own: it can be moved onto
 		// either of the other two kinds of tunnel, apart from GRE.
 		if family == "" {

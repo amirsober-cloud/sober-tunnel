@@ -208,8 +208,10 @@ type L3Config struct {
 	// carries whatever the kernel puts into the interface, which has no
 	// connections to count.
 	MaxConnections int `toml:"max_connections"`
-	MaxUDPFlows    int `toml:"max_udp_flows"`
-	UDPFlowsPerIP  int `toml:"udp_flows_per_ip"`
+	// MaxUDPFlows limits concurrent UDP flows across forwarded ports. Zero is unlimited.
+	MaxUDPFlows int `toml:"max_udp_flows"`
+	// UDPFlowsPerIP limits UDP flows per source IP across forwarded ports. Zero is unlimited.
+	UDPFlowsPerIP int `toml:"udp_flows_per_ip"`
 	// BandwidthMbps caps total throughput across this tunnel, in megabits per
 	// second. 0 is unlimited.
 	BandwidthMbps int `toml:"bandwidth_mbps"`

@@ -221,6 +221,7 @@ them both ends have to agree on. This says what exists.
 | `iface` | `string` | Iface is the interface to create. Empty makes "bp0". |
 | `local_ip` | `string` | LocalIP is this end's address on the tunnel, normally with a prefix: "10.10.0.1/30". A bare address requires PeerIP and makes a point-to-point link instead. |
 | `max_connections` | `int` | MaxConnections and BandwidthMbps cap the forwarded ports above (0 = unlimited each). They do not apply to routed traffic: the tunnel carries whatever the kernel puts into the interface, which has no connections to count. |
+| `max_udp_flows` | `int` | MaxUDPFlows limits concurrent UDP flows across forwarded ports. Zero is unlimited. |
 | `mode` | `string` | Mode is "dial" or "listen". Empty means there is no layer-3 tunnel in this configuration, which is how every pre-existing config reads. |
 | `mss_clamp` | `int` | MSSClamp caps the TCP segment size of connections crossing the tunnel, which is the fix for the failure a layer-3 tunnel produces most often and advertises least: ping works, pages load, and every large transfer stalls forever, because both endpoints negotiated a segment from their own 1500-byte interfaces and the ICMP message that would have corrected them was dropped somewhere on the way. |
 | `mtu` | `int` | MTU is the interface MTU. Zero takes a deliberately conservative default, because a layer-3 tunnel whose packets are slightly too large does not fail loudly — it passes small flows and stalls large ones. On the kernel GRE carriers zero is worked out from the outgoing interface. |
@@ -239,6 +240,7 @@ them both ends have to agree on. This says what exists.
 | `sockbuf` | `int` | SockBuf sizes the carrier's socket buffers in bytes. Zero takes the carrier default of 4 MiB. |
 | `token` | `string` | Token is the shared secret. It is the only credential: the handshake derives its pre-shared key from it, and a peer without it is answered with silence. The kernel GRE carriers have no handshake and no secret, and need none. |
 | `txqueuelen` | `int` | TxQueueLen is how many packets the kernel may hold for the interface while the tunnel drains it. Deeper is not better — a queue is latency, and a full one is the jitter. Zero takes the default. |
+| `udp_flows_per_ip` | `int` | UDPFlowsPerIP limits UDP flows per source IP across forwarded ports. Zero is unlimited. |
 
 ## [l3] — the spoof carrier
 
@@ -363,12 +365,4 @@ them both ends have to agree on. This says what exists.
 
 ---
 
-*Generated from `config/` on 2026-12-20. Last verified against SoberLinkPack v0.4.19.*
-
-### Forwarded UDP flow limits
-
-On the side forwarding ports in an L3 tunnel, use **Edit → Direct** to set
-`max_udp_flows` across all listeners and `udp_flows_per_ip` per source IP.
-Both default to zero (unlimited). Existing flows continue at capacity.
-The shared `max_connections` limit still covers TCP and UDP. Routed packets
-outside these forwarded ports are unaffected. These are local settings.
+*Generated from `config/` on 2026-12-22. Last verified against SoberLinkPack v0.5.0.*

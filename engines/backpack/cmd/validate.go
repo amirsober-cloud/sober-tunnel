@@ -21,6 +21,9 @@ func checkEngine(cfg *config.Config) error {
 		tr  config.TransportType
 		enc config.EncryptionConfig
 	}{{cfg.Server.Transport, cfg.Server.EncryptionConfig}, {cfg.Client.Transport, cfg.Client.EncryptionConfig}} {
+		if side.enc.ShadowSNI != "" || side.enc.EncryptionMode() == config.EncShadow {
+			return errors.New("shadow and shadow_sni are not supported by this engine")
+		}
 		if side.enc.Encrypted() && (side.tr != config.TCPMUX || !config.EncryptionAllowed(side.tr, side.enc.EncryptionMode())) {
 			return fmt.Errorf("unsupported encryption %q for %s", side.enc.Encryption, side.tr)
 		}

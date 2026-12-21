@@ -60,6 +60,15 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
       - name: Run panel tests
         run: node --test engines/backpack/internal/webui/paneltest/*.test.js
+      - name: Verify per-instance rule cleanup in an isolated network namespace
+        run: |
+          sudo apt-get install -y iptables
+          go test -c -o "$RUNNER_TEMP/check-firewall" ./engines/camouflage/internal/firewall
+          sudo unshare --net env SOBER_ISOLATED_NETFILTER=1 "$RUNNER_TEMP/check-firewall" -test.run '^TestIsolatedNetfilter$' -test.v
+      - name: Check updated configuration and tunnel edit paths
+        run: |
+          go test ./engines/backpack/config ./engines/backpack/internal/app ./engines/backpack/internal/mimicmgr ./engines/camouflage/internal/firewall
+          go test ./engines/backpack/internal/manage -run 'Test(EveryConfigKey|ConnTestTable|L3Summary|ThePanelEditMoves|DirectUDPBudget)'
       - name: Build combined distribution
         run: bash scripts/build.sh
       - uses: actions/upload-artifact@v4

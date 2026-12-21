@@ -184,6 +184,9 @@ func (m *Manager) SaveWithRollback(ctx context.Context, name string, data json.R
 	if unitErr != nil && !os.IsNotExist(unitErr) {
 		return unitErr
 	}
+	if err := m.clearManagedPorts(ctx, name, false); err != nil {
+		return err
+	}
 	if err := atomicWrite(m.configPath(name), data, 0600); err != nil {
 		return err
 	}
@@ -255,7 +258,23 @@ func (m *Manager) UnitFor(name string) string {
 		s = strings.ReplaceAll(s, "$", "$$")
 		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 	}
-	return fmt.Sprintf("[Unit]\nDescription=sober-tunnel camouflage (%s)\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\nType=simple\nExecStart=%s --foreground --config %s\nRestart=always\nRestartSec=5\nTimeoutStopSec=30\nLimitNOFILE=1048576\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n", name, quote(m.nativeBinary()), quote(m.configPath(name)))
+	return fmt.Sprintf("[Unit]\nDescription=sober-tunnel camouflage (%s)\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\nType=simple\nExecStartPre=%s --instance-firewall=start --config %s\nExecStart=%s --foreground --config %s\nExecStopPost=%s --instance-firewall=stop --config %s\nRestart=always\nRestartSec=5\nTimeoutStopSec=30\nLimitNOFILE=1048576\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n", name, quote(m.nativeBinary()), quote(m.configPath(name)), quote(m.nativeBinary()), quote(m.configPath(name)), quote(m.nativeBinary()), quote(m.configPath(name)))
+}
+
+func (m *Manager) clearManagedPorts(ctx context.Context, name string, forget bool) error {
+	path := m.configPath(name)
+	if _, err := os.Stat(path + ".fw"); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if _, err := m.command(ctx, m.nativeBinary(), "--instance-firewall=stop", "--config", path); err != nil {
+		return fmt.Errorf("managed firewall cleanup failed for %s: %w", name, err)
+	}
+	if forget {
+		return os.Remove(path + ".fw")
+	}
+	return nil
 }
 
 func (m *Manager) Action(ctx context.Context, name, action string) error {
@@ -281,6 +300,9 @@ func (m *Manager) Action(ctx context.Context, name, action string) error {
 	case "delete":
 		if _, err := m.command(ctx, "systemctl", "disable", "--now", m.unit(name)); err != nil {
 			return fmt.Errorf("cannot stop instance: %w", err)
+		}
+		if err := m.clearManagedPorts(ctx, name, true); err != nil {
+			return err
 		}
 		if err := os.Remove(filepath.Join(m.UnitDir, m.unit(name))); err != nil && !os.IsNotExist(err) {
 			return err
@@ -311,6 +333,9 @@ func (m *Manager) Action(ctx context.Context, name, action string) error {
 	}
 	if _, err := m.command(ctx, "systemctl", args...); err != nil {
 		return fmt.Errorf("service %s failed: %w", action, err)
+	}
+	if action == "stop" {
+		return m.clearManagedPorts(ctx, name, false)
 	}
 	return nil
 }

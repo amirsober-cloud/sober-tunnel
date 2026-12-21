@@ -54,6 +54,7 @@ func main() {
 	}
 
 	resetCfg := flag.Bool("reset", false, "Wipe the current configuration database and restart the setup wizard")
+	syncFW := flag.String("instance-firewall", "", "Apply or withdraw previously approved per-instance iptables rules")
 	openFW := flag.Bool("open-firewall", false, "Open the tunnel's listen port on the host firewall and exit (run privileged, e.g. from systemd ExecStartPre=+)")
 	foreground := flag.Bool("foreground", false, "Run the daemon in the foreground with logs on stdout (used by the dashboard's Debug mode)")
 	configPath := flag.String("config", "", "Isolated sober-tunnel instance configuration")
@@ -74,6 +75,16 @@ func main() {
 		return
 	}
 
+	if *syncFW != "" {
+		if *configPath == "" || (*syncFW != "start" && *syncFW != "stop") {
+			fail("instance-firewall requires start or stop and --config")
+			return
+		}
+		if err := firewall.SyncInstance(*configPath, *syncFW == "start"); err != nil {
+			fail("instance firewall: %v", err)
+		}
+		return
+	}
 	if *openFW {
 		handleOpenFirewall()
 		return
@@ -172,6 +183,14 @@ func handleOpenFirewall() {
 		return
 	}
 
+	if managed, err := firewall.OpenInstance(os.Getenv("SOBER_MIMIC_CONFIG"), firewallPorts(cfg)); managed {
+		if err != nil {
+			fail("instance firewall: %v", err)
+			return
+		}
+		color.Green("Managed TCP rules installed for this instance.")
+		return
+	}
 	for _, port := range firewallPorts(cfg) {
 		backend, err := firewall.EnsurePortOpen(port)
 		switch {

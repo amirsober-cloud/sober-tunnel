@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -128,6 +129,14 @@ func (m *Manager) HostAction(ctx context.Context, r ToolRequest) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if r.Command == "open-firewall" {
+		if err := atomicWrite(filepath.Join(m.UnitDir, m.unit(r.Name)), []byte(m.UnitFor(r.Name)), 0644); err != nil {
+			return nil, err
+		}
+		if _, err := m.command(ctx, "systemctl", "daemon-reload"); err != nil {
+			return nil, err
+		}
+	}
 	cmd := exec.CommandContext(ctx, m.nativeBinary(), args...)
 	cmd.Env = append(os.Environ(), "SOBER_MIMIC_CONFIG="+m.configPath(r.Name), "NO_COLOR=1", "TERM=dumb")
 	var output bytes.Buffer

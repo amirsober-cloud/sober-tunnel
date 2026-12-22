@@ -41,7 +41,7 @@ type AlertConfig struct {
 	MemPercent  int `json:"mem_percent"`
 	DiskPercent int `json:"disk_percent"`
 
-	// TunnelDown reports a tunnel changing between up and down.
+	// TunnelDown includes availability, watchdog actions and sustained link failures.
 	TunnelDown bool `json:"tunnel_down"`
 
 	// NewRelease announces a newer version published on GitHub, once per
@@ -172,6 +172,7 @@ func RunAlerts(ctx context.Context) {
 	// Everything the other monitor jobs record is picked up from here and sent
 	// too. Only what is written from now on: the file survives restarts, and
 	// replaying it would greet an operator with an hour of old news.
+	var links linkAlerts
 	lastEvent := time.Now()
 	for {
 		c := Load()
@@ -185,6 +186,8 @@ func RunAlerts(ctx context.Context) {
 		}
 
 		if !alerts.Enabled {
+			lastEvent = time.Now()
+			links = linkAlerts{}
 			// Switched off; check back shortly in case it is turned on without
 			// restarting the process.
 			if !sleepCtx2(ctx, 30*time.Second) {
@@ -207,26 +210,16 @@ func RunAlerts(ctx context.Context) {
 		tunnels := tunnelStates()
 		msgs := w.checkAt(alerts, sysstat.Get(), tunnels, time.Now())
 
-		/* The watchdog's own messages, which had nowhere to go.
-		 *
-		 * It is the thing that restarts a tunnel that has stopped carrying
-		 * traffic, and it said so only into the history file — read by the
-		 * panel, and by the bot only when somebody pressed a button. So a
-		 * tunnel the watchdog had just fixed produced no notification at all,
-		 * which is the half of the story the operator is actually waiting for.
-		 * They go under the same setting as the other tunnel messages, because
-		 * that is the setting whose name they answer to.
-		 *
-		 * Drained before this pass is recorded, or the recording would be read
-		 * straight back and every alert would be sent twice.
-		 */
 		if alerts.TunnelDown {
-			for _, e := range alerthist.Since(lastEvent) {
-				msgs = append(msgs, e.Message)
-			}
+			msgs = append(msgs, links.sample(ctx, time.Now(), tunnels, w.lang)...)
+		} else {
+			links = linkAlerts{}
 		}
-		alerthist.Record(msgs, w.activeConditions(tunnels))
-		lastEvent = time.Now()
+		events, cut := alerthist.CollectAndRecord(lastEvent, msgs, append(w.activeConditions(tunnels), links.active()...), alerts.TunnelDown)
+		lastEvent = cut
+		for _, e := range events {
+			msgs = append(msgs, esc(e.Message))
+		}
 
 		if configured {
 			// To every admin, not just the owner. An account that can press the

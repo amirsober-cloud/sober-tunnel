@@ -58,7 +58,7 @@ func TestAnOccasionalRestartIsReportedOnItsOwn(t *testing.T) {
 	}
 
 	msgs := messages(t)
-	if got := countWith(msgs, "Watchdog restarted"); got != flapThreshold-1 {
+	if got := countWith(msgs, "Watchdog requested restart of"); got != flapThreshold-1 {
 		t.Errorf("reported %d individual restarts, want %d", got, flapThreshold-1)
 	}
 	if countWith(msgs, "flapping") != 0 {
@@ -88,7 +88,7 @@ func TestSustainedRestartsBecomeOneFinding(t *testing.T) {
 	if flaps > 2 {
 		t.Errorf("reported flapping %d times; it is one condition, stated once a window", flaps)
 	}
-	if got := countWith(msgs, "Watchdog restarted"); got >= 20 {
+	if got := countWith(msgs, "Watchdog requested restart of"); got >= 20 {
 		t.Errorf("still emitted %d individual restart lines — the finding is buried "+
 			"under exactly the noise it exists to replace", got)
 	}

@@ -24,6 +24,13 @@ const (
 // as nonsense in a language whose word order is not English's, and keeping the
 // verbs inside the sentence lets the translation put them where they belong.
 var fa = map[string]string{
+	"Tunnel health and recovery":                "سلامت تونل، هشدارها و اتصال مجدد",
+	"warning cleared":                           "هشدار برطرف شد",
+	"systemd service failed":                    "سرویس در systemd با خطا متوقف شد",
+	"live metrics unavailable":                  "آمار زنده در دسترس نیست",
+	"no connected exit nodes":                   "هیچ نود خروجی متصل نیست",
+	"some exit nodes have no active connection": "بعضی نودهای خروجی اتصال فعال ندارند",
+	"KCP repair rate is at least 5%":            "نرخ ارسال مجدد و بازیابی KCP حداقل ۵ درصد است",
 	// Threshold alerts
 	"⚠️ %s at %.1f%% (threshold %d%%)\n%s": "⚠️ %s روی %.1f%% است (آستانه %d%%)\n%s",
 	"⚠️ %s still at %.1f%%\n%s":            "⚠️ %s همچنان روی %.1f%% است\n%s",

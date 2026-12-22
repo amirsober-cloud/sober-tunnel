@@ -18,13 +18,6 @@ import (
 	"github.com/backpack/backpack/internal/quota"
 )
 
-// Watchdog tuning.
-const (
-	wdInterval  = 25 * time.Second // how often to check
-	wdThreshold = 2                // consecutive unhealthy checks before acting
-	wdCooldown  = 3 * time.Minute  // minimum time between restarts of one tunnel
-)
-
 // Noticing that a tunnel is not failing once but failing repeatedly.
 //
 // A restart is reported on its own, which is right for a one-off: "why did my
@@ -53,116 +46,106 @@ const (
 	flapThreshold = 4
 )
 
-// RunWatchdog periodically checks every tunnel and restarts any that is running
-// but has lost its tunnel connection (a "dropped" tunnel that the engine didn't
-// recover on its own). It works on both ends:
-//
-//   - server tunnel: unhealthy if no client is connected to its control port
-//   - client tunnel: unhealthy if it has no connection to the remote server
-//
-// A restart is only issued after wdThreshold consecutive unhealthy checks and
-// no more than once per wdCooldown, so transient blips and a peer that is
-// legitimately down don't cause churn.
+// RunWatchdog retries only an observed drop on an active, unblocked unit.
 func RunWatchdog(ctx context.Context) {
-	fails := map[string]int{}
-	lastRestart := map[string]time.Time{}
-	// When each tunnel was restarted, most recent last, pruned to flapWindow.
+	plans := map[string]*retryPlan{}
 	restarts := map[string][]time.Time{}
-	// When flapping was last reported for a tunnel, so a tunnel that keeps it
-	// up for days is reported once a window rather than once and then never.
 	lastFlapReport := map[string]time.Time{}
-	seenHealthy := map[string]bool{} // only "was up, then dropped" counts as a drop
-	// The snapshot each tunnel's last failure was read from. See newFailure.
 	counted := map[string]time.Time{}
-	// Health by what the tunnel is carrying, alongside health by whether it is
-	// connected. See throughputhealth.go for why silence is not the test.
-	//
-	// Loaded from disk, because a watchdog restart used to reset every ladder
-	// mid-climb — including a tunnel it had deliberately given up on, which
-	// turned that decision back into a restart loop.
 	flow := newFlowWatch()
 	flow.load()
-
 	ticker := time.NewTicker(wdInterval)
 	defer ticker.Stop()
-
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			pairs := establishedPairs()
-			for _, t := range core.List() {
-				if quotaHeld(t.Name) {
-					fails[t.Name] = 0
-					seenHealthy[t.Name] = false
-					flow.forget(t.Name)
-					continue
-				}
-				if !core.IsActive(t.Service) {
-					fails[t.Name] = 0 // stopped on purpose (or systemd is restarting a crash)
-					flow.forget(t.Name)
-					continue
-				}
-				if tunnelHealthy(t, pairs) {
-					fails[t.Name] = 0
-					seenHealthy[t.Name] = true
-					// Connected is not the same as working. A tunnel that holds
-					// its control channel and carries nothing in one direction
-					// is the failure this watchdog used to report as healthy.
-					checkThroughput(t, flow, lastRestart)
-					continue
-				}
-				// Only treat as a "drop" if it had connected before — a tunnel
-				// still waiting for its first connection isn't broken.
-				if !seenHealthy[t.Name] {
-					continue
-				}
-				if !newFailure(counted, t.Name, unhealthyEvidence(t)) {
-					continue
-				}
-				fails[t.Name]++
-				if fails[t.Name] >= wdThreshold && time.Since(lastRestart[t.Name]) > wdCooldown {
-					restartTunnel(t)
-					now := time.Now()
-					lastRestart[t.Name] = now
-					restarts[t.Name] = recentRestarts(restarts[t.Name], now)
-					reportRestart(t.Name, restarts[t.Name], lastFlapReport, now)
-					// And whether this is one tunnel or the machine. Checked
-					// after recording, so the restart that just happened counts.
-					reportFleetFlap(restarts, lastFlapReport, now)
-					fails[t.Name] = 0
-					// And whether it worked. Saying only that a restart
-					// happened leaves the operator with the half of the story
-					// that worries them and none of the half that would settle
-					// it — "it went down" with nothing after it is the most
-					// reported complaint about these messages.
-					go reportRecovery(t)
-				}
-			}
-			// One write per pass rather than per decision: the file is small,
-			// the pass is every 25 seconds, and a crash costs at most one
-			// interval of memory.
-			flow.save()
 		}
+		pairs := establishedPairs()
+		present := map[string]bool{}
+		for _, t := range core.List() {
+			name := t.Name
+			present[name] = true
+			if quotaHeld(name) || !core.IsActive(t.Service) {
+				delete(plans, name)
+				delete(counted, name)
+				flow.forget(name)
+				continue
+			}
+			now := time.Now()
+			if tunnelHealthy(t, pairs) {
+				if plans[name] == nil {
+					plans[name] = &retryPlan{}
+				}
+				plans[name].healthy(now)
+				checkThroughput(t, flow)
+				continue
+			}
+			flow.forget(name)
+			plan := plans[name]
+			if plan == nil {
+				continue
+			} // Never bounce a listener still waiting for its first peer.
+			evidence := unhealthyEvidence(t)
+			if !newFailure(counted, name, evidence) {
+				continue
+			}
+			if !plan.verifyAfter.IsZero() && !now.Before(plan.verifyAfter) {
+				alerthist.RecordEvent("🔴 Tunnel " + name + " is still disconnected after the restart request")
+				plan.verifyAfter = time.Time{}
+			}
+			step := plan.failed(now, !tunnelspec.IsDirectKind(t))
+			if step == waitForPeer {
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			if quotaHeld(name) || !core.IsActive(t.Service) || tunnelHealthy(t, establishedPairs()) {
+				continue
+			}
+			if step == reconnectTransport {
+				actionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				err := enginectl.AskContext(actionCtx, name, enginectl.OpRestartTransport, nil)
+				cancel()
+				if err == nil {
+					alerthist.RecordEvent("🔄 Watchdog requested transport reconnection for " + name)
+				} else {
+					alerthist.RecordEvent("⚠️ Transport reconnect unavailable for " + name + ". Waiting for another health check.")
+				}
+				continue
+			}
+			// try-restart cannot start an instance stopped by the operator during a check.
+			actionCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			err := exec.CommandContext(actionCtx, "systemctl", "--no-block", "try-restart", t.Service).Run()
+			cancel()
+			if err != nil {
+				alerthist.RecordEvent("🔴 Watchdog could not restart tunnel " + name + ". Check systemd logs.")
+				continue
+			}
+			plan.verifyAfter = now.Add(90 * time.Second)
+			restarts[name] = recentRestarts(restarts[name], now)
+			reportRestart(name, restarts[name], lastFlapReport, now)
+			reportFleetFlap(restarts, lastFlapReport, now)
+		}
+		for name := range plans {
+			if !present[name] {
+				delete(plans, name)
+				delete(counted, name)
+				delete(restarts, name)
+				delete(lastFlapReport, name)
+			}
+		}
+		for name := range flow.seen {
+			if !present[name] {
+				flow.forget(name)
+			}
+		}
+		flow.save()
 	}
 }
 
-// A failure is counted once per reading.
-//
-// The engines write their snapshot every 30 seconds and the watchdog looks every
-// 25, so most snapshots are read twice — and wdThreshold "consecutive" failures
-// could be one instant seen twice: a layer-3 tunnel that happened to be between
-// two sessions at the moment its snapshot was written was restarted for it,
-// though it had been down for a second and was carrying traffic again. The soak
-// run on a lossy, flapping path showed exactly that. A verdict that comes from
-// a snapshot therefore counts only when the snapshot is a new one, so the
-// threshold means what it says: down at two moments at least one snapshot
-// interval apart.
-
-// unhealthyEvidence is when the reading behind a tunnel's verdict was taken: its
-// snapshot's time when the verdict came from one, and zero when it came from
-// the socket table, which is read fresh on every pass.
 func unhealthyEvidence(t core.Tunnel) time.Time {
 	if !tunnelspec.IsDirectKind(t) {
 		if _, known := engineSaysConnected(t.Name); !known {
@@ -189,37 +172,6 @@ func newFailure(counted map[string]time.Time, name string, taken time.Time) bool
 	return true
 }
 
-// recoveryWait is how long a restarted tunnel is given to reconnect before the
-// watchdog says whether it did. Long enough for a control channel to be dialled
-// and established on a slow path, short enough that the answer still arrives
-// while anyone is looking.
-const recoveryWait = 45 * time.Second
-
-// reportRecovery follows a watchdog restart with what came of it.
-//
-// It runs in its own goroutine so the watchdog's own cadence is untouched: this
-// waits, and the loop it was started from must not.
-func reportRecovery(t core.Tunnel) {
-	deadline := time.Now().Add(recoveryWait)
-	for time.Now().Before(deadline) {
-		time.Sleep(3 * time.Second)
-		if quotaHeld(t.Name) {
-			return
-		}
-		if !core.IsActive(t.Service) {
-			continue
-		}
-		if tunnelHealthy(t, establishedPairs()) {
-			alerthist.RecordEvent("🟢 Tunnel " + t.Name + " is carrying traffic again after the restart")
-			return
-		}
-	}
-	alerthist.RecordEvent("🔴 Tunnel " + t.Name + " did not come back after the restart — " +
-		"it is running but still not connected")
-}
-
-// A quota pause keeps systemd active deliberately. It is neither a lost
-// control channel nor a throughput failure for the watchdog to restart.
 func quotaHeld(name string) bool {
 	q, err := quota.Load(app.ConfigDir, name)
 	if err != nil {
@@ -431,7 +383,7 @@ func recentRestarts(prev []time.Time, now time.Time) []time.Time {
 // condition is stated instead, once a window for as long as it lasts.
 func reportRestart(name string, at []time.Time, lastReport map[string]time.Time, now time.Time) {
 	if len(at) < flapThreshold {
-		alerthist.RecordEvent("🔁 Watchdog restarted tunnel " + name +
+		alerthist.RecordEvent("🔁 Watchdog requested restart of tunnel " + name +
 			" — it was running but not connected")
 		return
 	}
@@ -447,66 +399,29 @@ func reportRestart(name string, at []time.Time, lastReport map[string]time.Time,
 			"while this lasts.", name, len(at)))
 }
 
-// checkThroughput asks whether a connected tunnel is actually carrying, and
-// walks the graduated response when it is not.
-//
-// It reports whether it acted. The watchdog does not branch on that — a
-// connected tunnel is done either way — but the tests do, because "did the
-// ladder take a step" is the whole behaviour.
-//
-// The restart it may issue goes through the same cooldown as the connection
-// watchdog's, so a tunnel cannot be restarted by both halves in the same
-// minute — the two are looking at the same tunnel and would otherwise each
-// count the other's restart as their own failure to fix it.
-func checkThroughput(t core.Tunnel, flow *flowWatch, lastRestart map[string]time.Time) bool {
-	// Layer-3 and direct tunnels keep their own counters differently and are
-	// judged on their own terms elsewhere; see directHealthy.
+// A one-way transfer is a warning, not proof the connection has failed.
+// A reconnect requires independent evidence from the connection watchdog.
+func checkThroughput(t core.Tunnel, flow *flowWatch) {
 	if tunnelspec.IsDirectKind(t) {
-		return false
+		return
 	}
 	in, out, ok := tunnelFlow(t.Name)
 	if !ok {
-		return false
+		return
 	}
 	now := time.Now()
-	if flow.observe(t.Name, in, out, now) != flowStalled {
-		return false
-	}
-
-	action, message := flow.decide(t.Name, now)
-	switch action {
-	case stallReport, stallGiveUp:
-		alerthist.RecordEvent(message)
-		return true
-
-	case stallReload:
-		// The rung below a process restart: ask the engine to restart its own
-		// transport. See internal/enginectl.
-		//
-		// An engine with no socket falls straight through to the next rung
-		// rather than costing the tunnel a wasted interval. That is not a rare
-		// case and will not be for a while: the monitor and the engines are
-		// separate units and are not updated in the same instant, so a newer
-		// watchdog talking to an older engine is the ordinary state of a
-		// machine mid-update.
-		if err := enginectl.Ask(t.Name, enginectl.OpRestartTransport, nil); err == nil {
-			alerthist.RecordEvent(message)
-			go reportRecovery(t)
-			return true
+	old := flow.seen[t.Name]
+	warned := old != nil && old.reported
+	if flow.observe(t.Name, in, out, now) == flowStalled {
+		if !warned {
+			_, message := flow.decide(t.Name, now)
+			if message != "" {
+				alerthist.RecordEvent(message)
+			}
 		}
-		fallthrough
-
-	case stallRestart:
-		if time.Since(lastRestart[t.Name]) <= wdCooldown {
-			return false
-		}
-		alerthist.RecordEvent(message)
-		restartTunnel(t)
-		lastRestart[t.Name] = now
-		go reportRecovery(t)
-		return true
+	} else if warned && old != nil && !old.reported {
+		alerthist.RecordEvent("🟢 One-way traffic warning cleared for " + t.Name)
 	}
-	return false
 }
 
 // Noticing that it is not one tunnel.
@@ -581,13 +496,4 @@ func countWithinWindow(at []time.Time, now time.Time) int {
 		}
 	}
 	return n
-}
-
-// restartTunnel restarts a tunnel's service for the watchdog, and records why
-// when systemd refused: "did not come back" (reportRecovery) says that it
-// failed, and this says what systemd answered.
-func restartTunnel(t core.Tunnel) {
-	if err := core.RestartService(t.Service); err != nil {
-		alerthist.RecordEvent("🔴 Watchdog could not restart tunnel " + t.Name + ": " + err.Error())
-	}
 }

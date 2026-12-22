@@ -46,7 +46,7 @@ func alertsScreen(c Config, lang string) reply {
 	fmt.Fprintf(&out, "• %s : %s\n", esc(tr(lang, "Processor")), thresholdText(lang, a.CPUPercent))
 	fmt.Fprintf(&out, "• %s : %s\n", esc(tr(lang, "Memory")), thresholdText(lang, a.MemPercent))
 	fmt.Fprintf(&out, "• %s : %s\n", esc(tr(lang, "Disk")), thresholdText(lang, a.DiskPercent))
-	fmt.Fprintf(&out, "• %s : %s\n", esc(tr(lang, "Tunnel up/down")), onOff(lang, a.TunnelDown))
+	fmt.Fprintf(&out, "• %s : %s\n", esc(tr(lang, "Tunnel health and recovery")), onOff(lang, a.TunnelDown))
 	fmt.Fprintf(&out, "• %s : %s\n", esc(tr(lang, "New release")), onOff(lang, a.NewRelease))
 	fmt.Fprintf(&out, "\n"+esc(tr(lang, "Checked every %ds, repeated at most every %dm."))+"\n",
 		a.CheckSeconds, a.CooldownMinutes)

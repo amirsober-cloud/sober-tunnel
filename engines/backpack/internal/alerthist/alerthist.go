@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
@@ -85,6 +86,8 @@ func Since(t time.Time) []Event {
 // writers other than the alert watcher, like the watchdog announcing a
 // restart or the auto-backup announcing an archive.
 func RecordEvent(msg string) {
+	eventMu.Lock()
+	defer eventMu.Unlock()
 	st := Load()
 	st.Events = append(st.Events, Event{Time: time.Now(), Message: msg})
 	if len(st.Events) > maxEvents {
@@ -100,6 +103,27 @@ func RecordEvent(msg string) {
 // active conditions. It writes only when something changed, so the quiet
 // steady state costs one small read per pass and no writes.
 func Record(msgs, active []string) {
+	eventMu.Lock()
+	defer eventMu.Unlock()
+	record(msgs, active)
+}
+
+var eventMu sync.Mutex
+
+// CollectAndRecord advances the cursor under the same lock as watchdog
+// writers. Previously a concurrent event could be skipped or copied twice.
+func CollectAndRecord(after time.Time, msgs, active []string, include bool) ([]Event, time.Time) {
+	eventMu.Lock()
+	defer eventMu.Unlock()
+	var events []Event
+	if include {
+		events = Since(after)
+	}
+	record(msgs, active)
+	return events, time.Now()
+}
+
+func record(msgs, active []string) {
 	st := Load()
 	if len(msgs) == 0 && slices.Equal(active, st.Active) && !st.Updated.IsZero() {
 		return

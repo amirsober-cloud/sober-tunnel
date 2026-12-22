@@ -50,3 +50,8 @@ test('a stale publisher is distinct from a quiet link and reconnects are visible
   assert.match(section.innerHTML,/Reconnected/);
   assert.doesNotMatch(section.innerHTML,/Disconnected/);
 });
+test('a running hub with zero exits is not presented as idle', () => {
+  assert.deepEqual(classifyLink({hub:{nodes:2,offline:2}},100), ['All exits offline','er']);
+  assert.deepEqual(classifyLink({hub:{nodes:2,offline:1}},100), ['Some exits offline','wr']);
+  assert.deepEqual(classifyLink({failed:true,state:'stopped'},100), ['Service failed','er']);
+});

@@ -11,7 +11,7 @@ export function mountMimicFleet(host) {
     const live = item.active && item.live && item.live.ageMs >= 0 && item.live.ageMs < 15000 ? item.live : null;
     const sample = sampleCore(history.get(item.name), live);
     history.set(item.name, sample);
-    return healthRow({name:item.name, staleCore:!!(item.active && item.live && !live), state:item.active ? 'unknown' : 'stopped', rates:sample.rates},
+    return healthRow({name:item.name, hub:live?.hub, failed:item.failed, staleCore:!!(item.active && item.live && !live), state:item.active ? 'unknown' : 'stopped', rates:sample.rates},
       live ? live.timestamp / 1000 : Date.now()/1000);
   }
   async function load() {

@@ -77,6 +77,7 @@ type NodePool struct {
 	sessions       []*YamuxSession
 	mu             sync.RWMutex
 	currentMbps    atomic.Uint64 // math.Float64bits of the pool's total, for the dashboard
+	wake           chan struct{}
 	shutdown       chan struct{}
 	gate           *dialGate    // shared with the server's other sub-pool (gate.go)
 	adaptive       bool         // see adaptive.go
@@ -130,6 +131,7 @@ func newNodePool(cfg config.ForeignNode, label string, minConns, maxConns int, d
 		dialer:         dialer,
 		lifecycle:      lifecycle,
 		sessions:       make([]*YamuxSession, 0, maxConns),
+		wake:           make(chan struct{}, 1),
 		shutdown:       make(chan struct{}),
 		gate:           gate,
 		adaptive:       lost != nil,
@@ -277,7 +279,44 @@ func (np *NodePool) getStreamLeastLoaded() (net.Conn, error) {
 	}
 }
 
-// monitorAndScale is the core watchdog evaluating bandwidth, Chaos evasion, and scale dynamics.
+// An unexpected close wakes only this sub-pool. Coalesce bursts and keep
+// the normal health ticker separate so byte sampling retains its cadence.
+func (np *NodePool) watchClose(session *yamux.Session) {
+	select {
+	case <-np.shutdown:
+		return
+	case <-session.CloseChan():
+	}
+	select {
+	case np.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Retire dead slots before admission, including pools already at their maximum.
+func (np *NodePool) pruneClosedLocked() {
+	kept := np.sessions[:0]
+	for _, s := range np.sessions {
+		if !s.IsClosed() {
+			kept = append(kept, s)
+		}
+	}
+	clear(np.sessions[len(kept):])
+	np.sessions = kept
+}
+
+func (np *NodePool) replaceClosed() {
+	np.mu.Lock()
+	defer np.mu.Unlock()
+	if np.stopped() {
+		return
+	}
+	np.pruneClosedLocked()
+	if need := np.minConnections - np.activeCountLocked() - int(np.dialing.Load()); need > 0 {
+		np.spawnDials(need)
+	}
+}
+
 func (np *NodePool) monitorAndScale() {
 	ticker := time.NewTicker(healthCheckFreq)
 	defer ticker.Stop()
@@ -290,11 +329,19 @@ func (np *NodePool) monitorAndScale() {
 		np.spawnDials(np.minConnections)
 	}
 
+	var refill <-chan time.Time
 	for {
 		select {
 		case <-np.shutdown:
 			np.cleanup()
 			return
+		case <-np.wake:
+			if refill == nil {
+				refill = time.After(2 * time.Second)
+			}
+		case <-refill:
+			refill = nil
+			np.replaceClosed()
 		case <-ticker.C:
 			np.evaluateHealthAndScale()
 		}
@@ -523,6 +570,7 @@ func (np *NodePool) dialOne() bool {
 		wrappedSession.watched = np.watch // before any stream can open on it
 
 		np.mu.Lock()
+		np.pruneClosedLocked()
 		// Admit a fresh ACTIVE pipe when we still need one. Gating on active count
 		// is the fix for issue #23. At the total-session cap, evict the oldest
 		// draining pipe (they are on their way out) to make room, so the pool can
@@ -537,6 +585,9 @@ func (np *NodePool) dialOne() bool {
 			wrappedSession.Close() // at the cap with nothing to evict (fail-safe; can't happen while active < max)
 		default:
 			np.sessions = append(np.sessions, wrappedSession)
+			if np.wake != nil && !np.adaptive {
+				go np.watchClose(rawYamuxSession)
+			}
 			slog.Info("scaled up: dialed new connection", "node", np.Alias, "pool", np.label, "pipe", wrappedSession.id,
 				"mimic", mimicType, "active", np.activeCountLocked(), "total", len(np.sessions), "max", np.maxConnections)
 		}
@@ -637,6 +688,9 @@ func (np *NodePool) stats() PoolStats {
 
 	var active, draining int
 	for _, s := range np.sessions {
+		if s.IsClosed() {
+			continue
+		}
 		if s.IsActive() {
 			active++
 		} else if s.IsDraining() {

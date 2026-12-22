@@ -27,14 +27,20 @@ type Manager struct {
 	mu                   sync.Mutex
 }
 
+type HubStatus struct {
+	Nodes   int `json:"nodes"`
+	Offline int `json:"offline"`
+}
 type LiveCounters struct {
-	AgeMs     int64  `json:"ageMs"`
-	Sent      uint64 `json:"sent"`
-	Received  uint64 `json:"received"`
-	Timestamp int64  `json:"timestamp"`
-	Started   int64  `json:"started"`
+	Hub       *HubStatus `json:"hub,omitempty"`
+	AgeMs     int64      `json:"ageMs"`
+	Sent      uint64     `json:"sent"`
+	Received  uint64     `json:"received"`
+	Timestamp int64      `json:"timestamp"`
+	Started   int64      `json:"started"`
 }
 type Instance struct {
+	Failed bool          `json:"failed,omitempty"`
 	Live   *LiveCounters `json:"live,omitempty"`
 	Name   string        `json:"name"`
 	Role   string        `json:"role"`
@@ -116,7 +122,7 @@ func (m *Manager) List(ctx context.Context) ([]Instance, error) {
 			return nil, fmt.Errorf("invalid saved instance %s", name)
 		}
 		out, err := m.command(ctx, "systemctl", "is-active", m.unit(name))
-		item := Instance{Name: name, Role: cfg.Role, Active: err == nil && strings.TrimSpace(string(out)) == "active"}
+		item := Instance{Failed: strings.TrimSpace(string(out)) == "failed", Name: name, Role: cfg.Role, Active: err == nil && strings.TrimSpace(string(out)) == "active"}
 		if item.Active {
 			var counters LiveCounters
 			if raw, err := m.Traffic(name); err == nil && json.Unmarshal(raw, &counters) == nil && counters.Timestamp > 0 {

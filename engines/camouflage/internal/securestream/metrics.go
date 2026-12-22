@@ -14,7 +14,19 @@ type dailyTransfer struct {
 	Sent     uint64 `json:"sent"`
 	Received uint64 `json:"received"`
 }
+type HubStatus struct {
+	Nodes   int `json:"nodes"`
+	Offline int `json:"offline"`
+}
+
+var hubStatus atomic.Pointer[HubStatus]
+
+func PublishHubHealth(nodes, offline int) {
+	hubStatus.Store(&HubStatus{Nodes: nodes, Offline: offline})
+}
+
 type trafficSnapshot struct {
+	Hub        *HubStatus               `json:"hub,omitempty"`
 	Directions map[string]dailyTransfer `json:"directions,omitempty"`
 	Sent       uint64                   `json:"sent"`
 	Received   uint64                   `json:"received"`
@@ -36,6 +48,7 @@ func StartMetrics(path string) {
 		old.record(time.Now().UTC(), previous, sample)
 		previous = sample
 		old.Sent, old.Received = baseSent+sample.Sent, baseRecv+sample.Received
+		old.Hub = hubStatus.Load()
 		data, err := json.Marshal(old)
 		if err != nil {
 			return

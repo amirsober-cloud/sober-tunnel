@@ -1,5 +1,8 @@
 // All rates are bytes/s. Never infer a dead link solely from a one-way transfer.
 export function classifyLink(t, now) {
+  if (t.failed) return ['Service failed', 'er'];
+  if (t.hub?.nodes > 0 && t.hub.offline === t.hub.nodes) return ['All exits offline', 'er'];
+  if (t.hub?.offline > 0) return ['Some exits offline', 'wr'];
   if (t.staleCore) return ['Metrics stale', 'wr'];
   if (t.state === 'stopped') return ['Stopped', 'muted'];
   if (t.serviceDown || t.unrunnable) return ['Service unavailable', 'er'];

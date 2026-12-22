@@ -10,6 +10,7 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/config"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/pool"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/resumestream"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/securestream"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/sysutil"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tundev"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tunproto"
@@ -31,6 +32,27 @@ func StartIranHub(cfg *config.AppConfig) {
 		// Local SOCKS5 listener, strictly bound to localhost, for X-UI/Xray.
 		go startLocalSocksListener(nodeCopy, hubManager)
 	}
+
+	stopHealth := make(chan struct{})
+	defer close(stopHealth)
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopHealth:
+				return
+			case <-ticker.C:
+			}
+			offline := 0
+			for _, node := range cfg.ForeignNodes {
+				if hubManager.GetStats(node.Alias).ActiveConns == 0 {
+					offline++
+				}
+			}
+			securestream.PublishHubHealth(len(cfg.ForeignNodes), offline)
+		}
+	}()
 
 	// Bring up an OS-level TUN interface for every node that opted in. TUN mirrors
 	// the per-node SOCKS port: each enabled node gets its own interface + /24 and

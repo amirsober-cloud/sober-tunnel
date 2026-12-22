@@ -1,3 +1,4 @@
+import { isUp, isStopped, isOffline } from '../lib/tstate.js';
 import { classifyLink } from '../lib/linkHealth.js';
 import { speed } from '../lib/format.js';
 import { esc } from '../lib/dom.js';
@@ -9,7 +10,7 @@ export function healthRow(t, now) {
   const max = Math.max(1, ...rates.flatMap(r => [r.in, r.out]));
   const line = key => rates.map(r =>
     (300 - now + r.t).toFixed(1) + ',' + (35 - 32 * r[key] / max).toFixed(1)).join(' ');
-  const fresh = last && now - last.t <= 90 && t.state !== 'stopped';
+  const fresh = last && now - last.t <= 90 && !isStopped(t);
   return `<div class="lh-row">
     <strong>${esc(t.name)}</strong><span class="lh-${tone}">${label}</span>
     <svg viewBox="0 0 306 38" preserveAspectRatio="none" role="img" aria-label="Receive and send rates over the last five minutes">
@@ -31,7 +32,7 @@ export function paintHealth(root, tunnels, failed) {
   const next = new Map();
   for (const t of tunnels) {
     const prev = before.get(t.name);
-    const recovered = t.state === 'online' && prev?.state === 'offline' ? now : prev?.recovered;
+    const recovered = isUp(t) && isOffline(prev) ? now : prev?.recovered;
     next.set(t.name, {state:t.state, recovered});
   }
   transitions.set(root, next);
@@ -44,7 +45,7 @@ export function paintHealth(root, tunnels, failed) {
     if (!root.open) return;
     root.querySelector('section').innerHTML = rows.map(({t}) => {
       const recovered = next.get(t.name).recovered;
-      const note = t.state === 'online' && now - recovered < 60 ? ' · Reconnected' : '';
+      const note = isUp(t) && now - recovered < 60 ? ' · Reconnected' : '';
       return healthRow({...t, name:t.name + note}, now);
     }).join('');
   };

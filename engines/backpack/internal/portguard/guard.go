@@ -58,7 +58,11 @@ func Current() (Policy, error) {
 	}
 	var panel struct{ Port int }
 	if b, err := os.ReadFile(app.WebUIConfig); err == nil {
-		_ = json.Unmarshal(b, &panel)
+		if err := json.Unmarshal(b, &panel); err != nil {
+			return nil, fmt.Errorf("cannot verify panel port: invalid panel configuration: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("cannot verify panel port: %w", err)
 	}
 	if panel.Port == 0 {
 		panel.Port = app.WebUIPort

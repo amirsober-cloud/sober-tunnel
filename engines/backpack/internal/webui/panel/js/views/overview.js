@@ -22,7 +22,7 @@ import { periodRows, chartTotals } from '../lib/usage.js';
 import { $, esc } from '../lib/dom.js';
 import { brand } from '../brand.js';
 import { svg } from '../lib/icons.js';
-import { isUp } from '../lib/tstate.js';
+import { isUp, isOffline } from '../lib/tstate.js';
 import { bytes } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
@@ -61,7 +61,7 @@ function troubles(state, fleet, backup) {
   const s = state.stats || {};
   const out = [];
 
-  const down = (state.tunnels || []).filter(t => t.state === 'offline' || t.serviceDown || t.unrunnable);
+  const down = (state.tunnels || []).filter(t => isOffline(t) || t.serviceDown || t.unrunnable);
   if (down.length) {
     const one = down[0];
     out.push({

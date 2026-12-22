@@ -1,3 +1,4 @@
+import { reviewTargets } from '../ui/guard-targets.js';
 import { planReview } from '../lib/review.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
  * then the settings that side actually has.
@@ -1280,6 +1281,7 @@ export function addView(ctx) {
 
       async function submitTunnel() {
         const {native,payload}=buildPlan();
+        if (!await reviewTargets(payload.ports)) throw new Error('Cancelled before saving. Review the forwarding targets.');
         if (native) {
           const made=await api.nativeCreate(payload);
           return {r:made,name:made.name};

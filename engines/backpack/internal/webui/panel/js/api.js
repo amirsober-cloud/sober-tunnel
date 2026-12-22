@@ -191,6 +191,8 @@ export const logs = async (name, end) => {
 };
 /* days is optional and the server clamps it to 30 — the store keeps a month of
    hourly buckets, and the endpoint answers a week unless asked for more. */
+export const reservedPorts = () => get('/api/ports/reserved');
+export const reservePorts = ports => post('/api/ports/reserved', {ports});
 export const portAudit = () => get('/api/ports/audit');
 export const usage = () => get('/api/usage');
 export const history = (name, days) =>

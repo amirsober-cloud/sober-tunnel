@@ -90,7 +90,7 @@ const samples = {
   alerts: [[]],
   tokens: [[]], tokenIssue: [[{ name: 'ci', scope: 'read', days: 30 }]], tokenRevoke: [['ci']],
   audit: [[]],
-  portAudit: [[]], usage: [[]], assistant: [[]], connTestHistory: [[]], diagnosis: [[30]], diagnosisClear: [[]],
+  reservedPorts: [[]], reservePorts: [[[2222]]], portAudit: [[]], usage: [[]], assistant: [[]], connTestHistory: [[]], diagnosis: [[30]], diagnosisClear: [[]],
   linkApply: [['test','sample']], nativeCreate: [[{name:'sample',kind:'awg'}]], nativeOptions: [['awg']],
   pathdiag: [[]], pathdiagStart: [['203.0.113.7',443]], report: [[true]],
   connTest: [[]], connTestStart: [[{ host: '203.0.113.7', preset: 'turbo', path: 'both', ipv4: '203.0.113.7', ipv6: '2001:db8::7' }]], connTestStop: [[]],

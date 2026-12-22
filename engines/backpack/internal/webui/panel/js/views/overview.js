@@ -61,12 +61,12 @@ function troubles(state, fleet, backup) {
   const s = state.stats || {};
   const out = [];
 
-  const down = (state.tunnels || []).filter(t => !isUp(t));
+  const down = (state.tunnels || []).filter(t => t.state === 'offline' || t.serviceDown || t.unrunnable);
   if (down.length) {
     const one = down[0];
     out.push({
       k: 'er',
-      b: down.length === 1 ? `${one.name} is not running` : `${down.length} tunnels are not running`,
+      b: down.length === 1 ? `${one.name} needs attention` : `${down.length} tunnels need attention`,
       // One tunnel is named in the heading, so the line under it says something
       // else — repeating the name is a second line that carries nothing.
       s: down.length === 1

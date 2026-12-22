@@ -1,3 +1,4 @@
+import { reviewTargets } from '../ui/guard-targets.js';
 import { changes } from '../lib/review.js';
 /* Edit one tunnel.
  *
@@ -714,6 +715,7 @@ export async function editView(ctx) {
         }
         save.disabled = true;
         try {
+          if (!await reviewTargets((direct ? payload.direct : payload).ports)) { save.disabled = false; return; }
           const r = await api.tunnelEdit(payload);
           if (r.status === 'partial') {
             /* This end changed and the other did not. Half the values on this

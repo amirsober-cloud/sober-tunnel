@@ -1,3 +1,5 @@
+import { reviewTargets } from '../ui/guard-targets.js';
+import { paintHealth } from '../ui/link-health.js';
 import { applySetupLink } from '../ui/setuplink.js';
 /* The dashboard: the server strip, then the fleet.
  *
@@ -439,6 +441,11 @@ export function dashboard(ctx) {
       <button class="sb primary" data-act="add">Add tunnel</button>
     </div>
     <div class="grid3"><div class="emptybox" id="tListError" role="status" hidden></div></div>
+    <details class="tl-card lh-box" id="linkHealth" hidden>
+      <summary>Link health</summary>
+      <p>Last five minutes · ↓ receive / ↑ send · Each chart uses its own scale. Send-only traffic can be intentional.</p>
+      <section></section>
+    </details>
     <div class="grid3" id="tGrid"></div><section id="mimic-fleet"></section>`;
 
   const stopMimicFleet=mountMimicFleet($('#mimic-fleet',view));
@@ -463,6 +470,7 @@ export function dashboard(ctx) {
   const paint = state => {
     const tuns = state.tunnels || [];
     const failure = state.tunnelError;
+    paintHealth(view.querySelector('#linkHealth'), tuns, failure);
     listError.hidden = !failure;
     listError.textContent = failure
       ? (failure.status === 401 || failure.status === 403
@@ -799,12 +807,13 @@ async function addPort(name) {
   if (text === null) return;
   const r = addPorts(text, t.ports);
   if (r.error) { toast(r.error, true); return; }
-  toast('Adding the port — the tunnel restarts once…');
   try {
     const cur = await api.tunnelSettings(name);
     if (!Array.isArray(cur.ports)) throw new Error('Port list unavailable. Refresh and retry.');
     const fresh = addPorts(text, cur.ports.join(','));
     if (fresh.error) throw new Error(fresh.error);
+    if (!await reviewTargets(fresh.added)) return;
+    toast('Adding the port — the tunnel restarts once…');
     await api.tunnelEdit({ name, ports: fresh.list });
     toast(r.added.length === 1 ? `Port ${r.added[0].split('=')[0]} is forwarded.` : `${r.added.length} ports are forwarded.`);
   } catch (e) { oops(e); }

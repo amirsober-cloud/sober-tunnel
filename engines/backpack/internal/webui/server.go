@@ -484,6 +484,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/tokens", s.guard(ScopeAdmin, s.handleTokens))
 	mux.HandleFunc("/api/audit", s.guard(ScopeAdmin, s.handleAudit))
 	mux.HandleFunc("/api/sessions", s.requireAdmin(s.handleSessions))
+	mux.HandleFunc("/api/ports/reserved", s.requireAdmin(s.handlePortReservations))
 	mux.HandleFunc("/api/ports/audit", s.requireAdmin(s.handlePortAudit))
 	mux.HandleFunc("/api/security-report", s.requireAdmin(s.handleSecurityReport))
 	mux.HandleFunc("/api/autobackup", s.requireAuth(s.handleAutoBackup))

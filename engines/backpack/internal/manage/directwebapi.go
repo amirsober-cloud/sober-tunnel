@@ -281,6 +281,11 @@ func CreateDirectTunnel(n NewDirectTunnel) (service string, active bool, err err
 				return "", false, err
 			}
 		}
+		if spec.Carrier == l3.CarrierPck {
+			if err := guardDirect(nil, spec.Ports, spec.PeerIP); err != nil {
+				return "", false, err
+			}
+		}
 		if busy := busyForwardPorts(spec.Ports, spec.PeerIP); len(busy) > 0 {
 			return "", false, fmt.Errorf("already in use on this server: %s — "+
 				"the web panel's own port is the usual one; pick other ports", strings.Join(busy, ", "))
@@ -820,6 +825,28 @@ func EditDirectSettings(name string, e DirectEdit) error {
 	body, err := editedDirectBody(name, string(raw), e)
 	if err != nil {
 		return err
+	}
+	var old, next config.Config
+	if _, err := toml.Decode(string(raw), &old); err != nil {
+		return err
+	}
+	if _, err := toml.Decode(body, &next); err != nil {
+		return err
+	}
+	if next.AWG.Enabled() {
+		if err := guardDirect(old.AWG.Ports, next.AWG.Ports, next.AWG.PeerAddress); err != nil {
+			return err
+		}
+	}
+	if next.Kernel.Enabled() && strings.EqualFold(next.Kernel.Role, "iran") {
+		if err := guardDirect(old.Kernel.Ports, next.Kernel.Ports, next.Kernel.PeerIP); err != nil {
+			return err
+		}
+	}
+	if next.L3.Enabled() && !strings.EqualFold(next.L3.Mode, "listen") {
+		if err := guardDirect(old.L3.Ports, next.L3.Ports, next.L3.PeerIP); err != nil {
+			return err
+		}
 	}
 	return tunnelspec.ApplyBody(name, body, "panel edit")
 }

@@ -633,3 +633,27 @@ body[data-t="light"] .panel .tm-body{background:#fbfbfb}
 #mgPorts table { width:100%; text-align:start; font-size:.84rem; }
 #mgPorts :is(th,td) { padding:8px; text-align:start; vertical-align:top; }
 #mgPorts .pa-review td:last-child { font-weight:700; background:rgba(225,150,20,.18); }
+
+.panel .lh-box {margin:0 0 16px;padding:14px 18px}
+.panel .lh-box[hidden] {display:none}
+.panel .lh-box summary,#mgPorts summary {cursor:pointer;font-weight:600}
+.panel .lh-box p {font-size:.83rem;opacity:.8;margin:10px 0}
+.panel .lh-row {display:grid;grid-template-columns: minmax(100px,1fr) minmax(110px,1fr) minmax(90px,2fr) repeat(3,minmax(85px,1fr));align-items:center;gap:12px;padding:10px 0;font-size:.84rem;font-variant-numeric:tabular-nums}
+.panel .lh-row+.lh-row {border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.panel .lh-row strong {overflow-wrap:anywhere}
+.panel .lh-row svg {width:100%;height:38px;fill:none;stroke-width:2;background:linear-gradient(transparent 96%,color-mix(in srgb,currentColor 12%,transparent) 96%);background-size:100% 12px}
+.panel .lh-row polyline {stroke:currentColor;vector-effect:non-scaling-stroke}
+.panel .lh-in,.panel .lh-ok {color:var(--ok)}
+.panel .lh-out {color:var(--ac,currentColor)}
+.panel .lh-er {color:var(--er)}
+.panel .lh-wr {color:var(--wr)}
+.panel .lh-muted {opacity:.72}
+.panel .mimic-fleet .lh-row {grid-template-columns:1fr 1fr;gap:6px}
+.panel .mimic-fleet .lh-row svg {grid-column:1/-1}
+.panel .mimic-fleet .lh-row small:empty {display:none}
+#mgPorts details {margin-top:12px}
+#mgPorts form input {border:1px solid currentColor;background:transparent;color:inherit;padding:9px;border-radius:8px;max-width:100%}
+@media(max-width:850px){
+  .panel .lh-row {grid-template-columns:1fr 1fr;gap:6px}
+  .panel .lh-row svg,.panel .lh-row small {grid-column:1/-1}
+}

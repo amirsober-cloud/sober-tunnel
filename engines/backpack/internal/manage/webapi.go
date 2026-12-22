@@ -515,6 +515,9 @@ func ApplyTunnel(n NewTunnel) (service string, active bool, created bool, err er
 		}
 		return service, IsActive(service), true, nil
 	}
+	if err := guardReverseEdit(s); err != nil {
+		return service, false, false, err
+	}
 	if err := applySpec(s); err != nil {
 		return service, IsActive(service), false, err
 	}
@@ -525,6 +528,9 @@ func ApplyTunnel(n NewTunnel) (service string, active bool, created bool, err er
 // server whose forwarded port is already held here, or is its own tunnel port,
 // would be written and then fail to bind it. See reverseBusyPorts.
 func refuseBusyForwards(s TunnelSpec) error {
+	if err := guardReverseCreate(s); err != nil {
+		return err
+	}
 	if s.Role != "server" {
 		return nil
 	}
@@ -756,6 +762,9 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 	}
 	if !changed {
 		return fmt.Errorf("nothing to change")
+	}
+	if err := guardReverseEdit(s); err != nil {
+		return err
 	}
 	return applySpec(s)
 }

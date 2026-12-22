@@ -308,6 +308,9 @@ func CreateNativeTunnel(n NewNativeTunnel) (NativeCreated, error) {
 		if err != nil {
 			return NativeCreated{}, err
 		}
+		if err := guardDirect(nil, c.Ports, c.PeerAddress); err != nil {
+			return NativeCreated{}, err
+		}
 		link, err := awgLink(n.Name, host, c)
 		if err != nil {
 			return NativeCreated{}, err
@@ -321,6 +324,9 @@ func CreateNativeTunnel(n NewNativeTunnel) (NativeCreated, error) {
 	}
 	c, err := n.kernelConfigOf()
 	if err != nil {
+		return NativeCreated{}, err
+	}
+	if err := guardDirect(nil, c.Ports, c.PeerIP); err != nil {
 		return NativeCreated{}, err
 	}
 	link, err := kernelLink(n.Name, c)

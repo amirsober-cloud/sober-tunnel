@@ -27,10 +27,18 @@ type Manager struct {
 	mu                   sync.Mutex
 }
 
+type LiveCounters struct {
+	AgeMs     int64  `json:"ageMs"`
+	Sent      uint64 `json:"sent"`
+	Received  uint64 `json:"received"`
+	Timestamp int64  `json:"timestamp"`
+	Started   int64  `json:"started"`
+}
 type Instance struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	Active bool   `json:"active"`
+	Live   *LiveCounters `json:"live,omitempty"`
+	Name   string        `json:"name"`
+	Role   string        `json:"role"`
+	Active bool          `json:"active"`
 }
 
 func New(dir, units, binary string) *Manager {
@@ -108,7 +116,15 @@ func (m *Manager) List(ctx context.Context) ([]Instance, error) {
 			return nil, fmt.Errorf("invalid saved instance %s", name)
 		}
 		out, err := m.command(ctx, "systemctl", "is-active", m.unit(name))
-		items = append(items, Instance{Name: name, Role: cfg.Role, Active: err == nil && strings.TrimSpace(string(out)) == "active"})
+		item := Instance{Name: name, Role: cfg.Role, Active: err == nil && strings.TrimSpace(string(out)) == "active"}
+		if item.Active {
+			var counters LiveCounters
+			if raw, err := m.Traffic(name); err == nil && json.Unmarshal(raw, &counters) == nil && counters.Timestamp > 0 {
+				counters.AgeMs = time.Now().UnixMilli() - counters.Timestamp
+				item.Live = &counters
+			}
+		}
+		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	return items, nil
@@ -176,6 +192,9 @@ func (m *Manager) SaveWithRollback(ctx context.Context, name string, data json.R
 		return fmt.Errorf("engine rejected configuration: %s (%w)", msg, err)
 	}
 	unitPath := filepath.Join(m.UnitDir, m.unit(name))
+	if err := guardConfig(m.configPath(name), tmp); err != nil {
+		return err
+	}
 	oldConfig, cfgErr := os.ReadFile(m.configPath(name))
 	oldUnit, unitErr := os.ReadFile(unitPath)
 	if cfgErr != nil && !os.IsNotExist(cfgErr) {

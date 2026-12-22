@@ -234,6 +234,9 @@ func shareL3PortsQuietly(cfg l3Spec) ([]string, error) {
 			"already forwards, and a range cannot be shared between kharej servers — "+
 			"choose other ports", strings.Join(clash, ", "))
 	}
+	if err := guardDirect(nil, keep, cfg.PeerIP); err != nil {
+		return nil, err
+	}
 	for _, t := range groupShares(shares) {
 		l := t.tunnel.L
 		l.Ports = t.ports

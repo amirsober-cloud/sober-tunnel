@@ -125,3 +125,6 @@ func portNumber(s string) int {
 	}
 	return n
 }
+
+// ListenPortsOf returns the local side of a validated reverse mapping.
+func ListenPortsOf(spec string) []int { return listenPortsOf(spec) }

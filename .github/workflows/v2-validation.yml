@@ -97,6 +97,8 @@ jobs:
       - run: |
           sudo apt-get update && sudo apt-get install -y libpcap-dev
           chmod +x build/sober-tunnel build/sober-tunnel-mimic
+      - name: Guard traffic accounting and pool selection allocation budgets
+        run: go test -count=1 -run 'AllocationBudget' -bench 'Benchmark(DirectionalCounters|PoolSelection)$' -benchmem ./engines/backpack/internal/metrics ./engines/camouflage/internal/pool
       - name: Check continuation and pool races
         run: go test -race -count 5 -timeout 8m ./engines/camouflage/internal/resumestream ./engines/camouflage/internal/ingress ./engines/camouflage/internal/pool
       - name: Stress concurrent websocket mux admissions

@@ -9,7 +9,7 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
-func selectionSession(t *testing.T) *YamuxSession {
+func selectionSession(t testing.TB) *YamuxSession {
 	t.Helper()
 	a, b := net.Pipe()
 	cfg := yamux.DefaultConfig()
@@ -134,5 +134,24 @@ func TestStalledStreamOpenDoesNotBlockPoolRepair(t *testing.T) {
 	}
 	if s.pendingOpens.Load() != 0 {
 		t.Fatal("failed admission leaked a reservation")
+	}
+}
+
+func TestPoolSelectionAllocationBudget(t *testing.T) {
+	np := NodePool{sessions: []*YamuxSession{selectionSession(t), selectionSession(t)}}
+	if n := testing.AllocsPerRun(1000, func() {
+		if np.pick(nil) == nil {
+			t.Fatal("no session")
+		}
+	}); n > 0 {
+		t.Fatalf("pool selection allocated %.2f times per call", n)
+	}
+}
+func BenchmarkPoolSelection(b *testing.B) {
+	np := NodePool{sessions: []*YamuxSession{selectionSession(b), selectionSession(b)}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		np.pick(nil)
 	}
 }

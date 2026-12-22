@@ -2,11 +2,13 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,8 +21,8 @@ func TestQUICToWSSRecovery(t *testing.T) {
 			backend := startEchoBackend(t)
 			tunnelPort, entryPort := freePort(t), freePort(t)
 			upstream := fmt.Sprintf("127.0.0.1:%d", tunnelPort)
-			udp := startLossyRelay(t, upstream, 0)
-			tcpConnections := forwardRecoveryTCP(t, udp.Addr, upstream)
+			udp, listener := pairedRecoveryRelay(t, upstream)
+			tcpConnections := forwardRecoveryTCP(t, listener, upstream)
 
 			const token = "quic-wss-recovery-token-0123456789"
 			srv := baseServerConfig("quic", tunnelPort, entryPort, backend.addr, token)
@@ -71,12 +73,25 @@ func TestQUICToWSSRecovery(t *testing.T) {
 
 // The relay keeps one client address for both transports while letting the test
 // drop only UDP. TCP remains transparent to the TLS session.
-func forwardRecoveryTCP(t *testing.T, address, upstream string) *atomic.Int64 {
+func pairedRecoveryRelay(t *testing.T, upstream string) (*lossyRelay, net.Listener) {
 	t.Helper()
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		t.Fatal(err)
+	// UDP ephemeral allocation does not reserve the matching TCP port.
+	for range 32 {
+		r := startLossyRelay(t, upstream, 0)
+		listener, err := net.Listen("tcp", r.Addr)
+		if err == nil {
+			return r, listener
+		}
+		r.Stop()
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
 	}
+	t.Fatal("no free TCP/UDP pair after 32 attempts")
+	return nil, nil
+}
+func forwardRecoveryTCP(t *testing.T, listener net.Listener, upstream string) *atomic.Int64 {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	var accepted atomic.Int64
 	var workers sync.WaitGroup

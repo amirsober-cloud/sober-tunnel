@@ -268,6 +268,9 @@ func CreateDirectTunnel(n NewDirectTunnel) (service string, active bool, err err
 	if err != nil {
 		return "", false, err
 	}
+	if fileExists(app.ConfigPath(spec.Name)) {
+		return "", false, fmt.Errorf("tunnel %s already exists", spec.Name)
+	}
 	// A second kharej given the first one's ports: those ports are shared
 	// with it rather than bound twice, which could only fail. The panel has no
 	// screen to ask on, and there is no other reading of the request — see
@@ -312,7 +315,36 @@ func CreateDirectTunnel(n NewDirectTunnel) (service string, active bool, err err
 // not it is already there. It is the direct half of ApplyTunnel; see there for
 // why a managed node has one verb rather than create and edit.
 func ApplyDirectTunnel(n NewDirectTunnel) (service string, active bool, created bool, err error) {
-	name, body, err := directBody(n)
+	spec, err := n.spec()
+	if err != nil {
+		return "", false, false, err
+	}
+	var prior []string
+	if fileExists(app.ConfigPath(spec.Name)) {
+		old, err := LoadTunnelConfig(spec.Name)
+		if err != nil {
+			return "", false, false, err
+		}
+		if !old.L3.Enabled() {
+			return "", false, false, fmt.Errorf("existing tunnel %s is not L3", spec.Name)
+		}
+		existing := directSpecFrom(spec.Name, old.L3)
+		if existing.Side != spec.Side {
+			return "", false, false, fmt.Errorf("refusing to change sides for %s", spec.Name)
+		}
+		// DirectEdit has no control port field. The other end can be behind NAT.
+		spec.Addr = existing.Addr
+		prior = existing.Ports
+		if spec.Side == sideIran {
+			spec.Ports = prior
+		}
+	}
+	if spec.Side == sideIran {
+		if err := guardDirect(prior, spec.Ports, spec.PeerIP); err != nil {
+			return "", false, false, err
+		}
+	}
+	name, body, err := directBodyFromSpec(spec)
 	if err != nil {
 		return "", false, false, err
 	}
@@ -337,17 +369,7 @@ func ApplyDirectTunnel(n NewDirectTunnel) (service string, active bool, created 
 	return service, IsActive(service), false, err
 }
 
-// directBody turns a filled form into the name and the config text it
-// describes, writing nothing.
-func directBody(n NewDirectTunnel) (name, body string, err error) {
-	spec, err := n.spec()
-	if err != nil {
-		return "", "", err
-	}
-	return directBodyFromSpec(spec)
-}
-
-// directBodyFromSpec is directBody for a spec already built.
+// directBodyFromSpec validates the rendered configuration before writing.
 func directBodyFromSpec(spec l3Spec) (name, body string, err error) {
 	body = spec.Render()
 	// Parsed before it is written. A config that does not decode would leave a
@@ -425,7 +447,7 @@ func (n NewDirectTunnel) spec() (l3Spec, error) {
 	if !validName(name) {
 		return l3Spec{}, fmt.Errorf("tunnel name %q may use only letters, digits, dots and dashes", name)
 	}
-	name = uniqueName(name)
+	// Web requests never prompt on stdin. The create path checks existence separately.
 
 	token := strings.TrimSpace(n.Token)
 	if token == "" {
@@ -455,7 +477,7 @@ func (n NewDirectTunnel) spec() (l3Spec, error) {
 	// Two tunnels here on one block put two interfaces on one subnet, and the
 	// second one never carries anything.
 	if strings.TrimSpace(n.LocalIP) != "" {
-		if other := l3BlockOwner(local); other != "" {
+		if other := l3BlockOwner(local); other != "" && other != name {
 			return l3Spec{}, fmt.Errorf("tunnel %s on this server already uses %sx, the block given for "+
 				"this one: pick a free block on the %s server and set up both ends again",
 				other, l3Block(local), map[directSide]string{sideIran: "kharej", sideKharej: "Iran"}[side])

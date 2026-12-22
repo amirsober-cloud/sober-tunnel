@@ -575,8 +575,8 @@ func peerConnOnNode(run node.Runner, nodeName, tunnel string) *manage.ConnTune {
 	return &conn
 }
 
-// pushPeerEnd mirrors a freshly created tunnel and applies it on the node.
-func (s *server) pushPeerEnd(run node.Runner, nodeName, tunnel string, peerConn *manage.ConnTune, r *http.Request) (any, error) {
+// pushPeerEnd applies shared settings while retaining the existing peer endpoint.
+func (s *server) pushPeerEnd(run node.Runner, nodeName, tunnel string, edit *pairedPortEdit, r *http.Request) (any, error) {
 	link, err := manage.ShareLinkFor(tunnel, panelHost(r))
 	if err != nil {
 		return nil, fmt.Errorf("could not read back the tunnel just created: %w", err)
@@ -587,36 +587,47 @@ func (s *server) pushPeerEnd(run node.Runner, nodeName, tunnel string, peerConn 
 	}
 	form := manage.MirrorForPeer(parsed)
 
+	if edit != nil && edit.pair.Node != nodeName {
+		return nil, fmt.Errorf("paired server changed during edit")
+	}
+	if pair, ok := manage.PairFor(tunnel); ok && pair.PeerName != "" {
+		if pair.Node != nodeName {
+			return nil, fmt.Errorf("tunnel pairing changed during edit")
+		}
+		form.Name = pair.PeerName
+	}
 	req := node.ApplyRequest{Kind: form.Kind}
 	if form.Kind == "direct" {
 		d := form.ToNewDirectTunnel()
 		req.Direct = &d
 	} else {
 		t := form.ToNewTunnel()
-		// Laid over the mirror, not merged into it: these are the far end's own
-		// answers and nothing on this side has an opinion to defend.
-		if peerConn == nil {
-			// An edit sends none, because an edit is about this end. Carrying
-			// the far end's current ones across keeps a rebuild from dropping
-			// settings the operator gave when the tunnel was paired.
-			peerConn = peerConnOnNode(run, nodeName, form.Name)
+		var cur manage.TunnelSettings
+		if err := run.Call(nodeName, node.OpSettings, node.NameRequest{Name: form.Name}, &cur); err != nil {
+			return nil, fmt.Errorf("cannot verify peer settings on %s: %w", nodeName, err)
 		}
-		// Simple auth is paired, not the far end's own answer: it has to match
-		// this end, whatever the far end's drawer said.
+		if err := preservePeerPorts(&t, cur, edit); err != nil {
+			return nil, err
+		}
 		if form.SimpleAuth {
-			c := manage.ConnTune{}
-			if peerConn != nil {
-				c = *peerConn
-			}
-			c.SimpleAuth = true
-			peerConn = &c
+			cur.Conn.SimpleAuth = true
 		}
-		t.Conn = peerConn
+		t.Conn = &cur.Conn
 		req.Tunnel = &t
 	}
 	var res node.ApplyResult
 	if err := run.Call(nodeName, node.OpApply, req, &res); err != nil {
 		return nil, err
+	}
+
+	if edit != nil {
+		var actual manage.TunnelSettings
+		if err := run.Call(nodeName, node.OpSettings, node.NameRequest{Name: form.Name}, &actual); err != nil {
+			return nil, fmt.Errorf("could not confirm the new port on %s: %w", nodeName, err)
+		}
+		if actual.Name != form.Name || actual.TunnelPort != edit.after || !res.Active {
+			return nil, fmt.Errorf("the peer did not confirm an active tunnel on port %s", edit.after)
+		}
 	}
 
 	// Written down the moment the node says it has it. This is the only place

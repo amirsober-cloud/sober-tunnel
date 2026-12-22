@@ -728,9 +728,15 @@ type TunnelEdit struct {
 // A failure here reverts to the config the tunnel had before, as every other
 // edit does.
 func EditTunnelSettings(name string, e TunnelEdit) error {
+	_, err := EditTunnelWithScope(name, e)
+	return err
+}
+
+// EditTunnelWithScope reports whether only local forwarding rules changed.
+func EditTunnelWithScope(name string, e TunnelEdit) (bool, error) {
 	s, err := LoadSpec(name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// What the form was filled with, so only what the operator changed on it
 	// is applied. See changedFrom.
@@ -743,30 +749,35 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 	// port has settled, so a backup address written without one inherits the
 	// port the tunnel is being left on.
 	changed := false
-	for _, step := range []func(*TunnelSpec) (bool, error){
-		e.editTransport,
-		e.editFallbacks,
-		func(s *TunnelSpec) (bool, error) { return e.editTuning(s, shown) },
-		e.editCertificate,
-		e.editTunnelPort,
-		e.editServerAddr,
-		e.editPorts,
-		e.editAdvanced,
-		e.editProxyProtocol,
+	sharedChanged := false
+	for _, step := range []struct {
+		apply     func(*TunnelSpec) (bool, error)
+		localOnly bool
+	}{
+		{e.editTransport, false},
+		{e.editFallbacks, false},
+		{func(s *TunnelSpec) (bool, error) { return e.editTuning(s, shown) }, false},
+		{e.editCertificate, false},
+		{e.editTunnelPort, false},
+		{e.editServerAddr, false},
+		{e.editPorts, true},
+		{e.editAdvanced, false},
+		{e.editProxyProtocol, false},
 	} {
-		c, err := step(&s)
+		c, err := step.apply(&s)
 		if err != nil {
-			return err
+			return false, err
 		}
 		changed = changed || c
+		sharedChanged = sharedChanged || (c && !step.localOnly)
 	}
 	if !changed {
-		return fmt.Errorf("nothing to change")
+		return false, fmt.Errorf("nothing to change")
 	}
 	if err := guardReverseEdit(s); err != nil {
-		return err
+		return false, err
 	}
-	return applySpec(s)
+	return !sharedChanged, applySpec(s)
 }
 
 // Each edit step below applies one part of a TunnelEdit to the spec and

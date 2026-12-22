@@ -159,11 +159,23 @@ func (s *server) handleTunnelEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.afterEdit(req.Name, r))
 		return
 	}
-	if err := manage.EditTunnelSettings(req.Name, req.TunnelEdit); err != nil {
+	edit, err := s.planPortEdit(req.Name, req.TunnelPort)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	onlyForwards, err := manage.EditTunnelWithScope(req.Name, req.TunnelEdit)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, s.afterEdit(req.Name, r))
+	if onlyForwards {
+		writeJSON(w, map[string]any{"status": "ok"})
+		return
+	}
+	out := s.syncEdit(req.Name, r, edit)
+	s.recoverPort(req.Name, edit, out)
+	writeJSON(w, out)
 }
 
 // alsoOnNode drives the same service on the other server.
@@ -230,13 +242,16 @@ func (s *server) alsoOnNode(name, action string) map[string]any {
 // themselves as running. So the far end is rewritten from this one's finished
 // configuration, by the same path that created it.
 //
-// The reply describes what actually happened rather than reporting success for
-// the half that worked. Nothing is rolled back here: this end's change is
-// legitimate, the node applies its own rollback if the new configuration will
-// not start there, and an operator told exactly which end is behind can fix it.
+// Explicit reverse port changes also verify the peer before local recovery.
 func (s *server) afterEdit(name string, r *http.Request) map[string]any {
+	return s.syncEdit(name, r, nil)
+}
+func (s *server) syncEdit(name string, r *http.Request, edit *pairedPortEdit) map[string]any {
 	out := map[string]any{"status": "ok"}
 	nodeName, ok := manage.NodeFor(name)
+	if edit != nil && (!ok || edit.pair.Node != nodeName) {
+		return map[string]any{"status": "partial", "peerError": "pairing changed during edit"}
+	}
 	if !ok {
 		return out
 	}
@@ -254,7 +269,7 @@ func (s *server) afterEdit(name string, r *http.Request) map[string]any {
 	// far end's own connectivity is not in it. Sending an empty drawer would
 	// clear the proxy or the interface that was set when it was created, so the
 	// push reads the far end's current ones back off the node instead.
-	if _, err := s.pushPeerEnd(hub, nodeName, name, nil, r); err != nil {
+	if _, err := s.pushPeerEnd(hub, nodeName, name, edit, r); err != nil {
 		out["status"] = "partial"
 		out["peerError"] = err.Error()
 		out["peerHint"] = "This end changed and " + nodeName + " did not. " +

@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.5.1"]
+    tags: ["v0.5.2"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.5.1
+        default: v0.5.2
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Manage now shows local TCP and UDP port owners and flags stale or duplicate managed firewall rules for manual review. Camouflage improves connection replenishment and draining while retaining Sober rate limits and traffic accounting. Back up configuration and use a direct SSH session during upgrades."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Protect management ports and preserve asymmetric peer mappings. View link health in Tunnels and receive Telegram alerts for sustained problems. The watchdog retries the transport before a service restart where supported. Camouflage replaces closed connections promptly. Back up configuration, use direct SSH and update both ends."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

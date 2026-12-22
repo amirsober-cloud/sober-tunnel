@@ -365,4 +365,4 @@ them both ends have to agree on. This says what exists.
 
 ---
 
-*Generated from `config/` on 2026-12-22. Last verified against SoberLinkPack v0.5.1.*
+*Generated from `config/` on 2026-12-22. Last verified against SoberLinkPack v0.5.2.*

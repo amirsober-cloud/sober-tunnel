@@ -1,7 +1,7 @@
 name: Check Camouflage pool scheduling
 on:
   push:
-    branches: [work/cam-pool-latency, main]
+    branches: [work/cam-pool-latency, main, feature/phase3-performance]
     paths:
       - 'engines/camouflage/**'
       - '.github/workflows/camouflage-pool.yml'
@@ -26,3 +26,5 @@ jobs:
         run: |
           go test -timeout 3m ./engines/camouflage/...
           go vet ./engines/camouflage/...
+      - name: Measure UDP framing and encrypted echo on Linux
+        run: go test -run '^$' -bench 'Benchmark(DatagramFrame|LocalStream|PartialReads)' -benchmem -count 3 -cpu 1 ./engines/camouflage/internal/tunproto ./engines/camouflage/internal/securestream

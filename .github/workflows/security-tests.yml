@@ -1,7 +1,7 @@
 name: Tunnel security tests
 on:
   push:
-    branches: [main]
+    branches: [main, feature/phase3-performance]
     paths: ['**.go', '.github/workflows/security-tests.yml']
   workflow_dispatch:
 permissions:

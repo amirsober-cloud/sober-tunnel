@@ -71,10 +71,10 @@ type SecureConn struct {
 	readMu   sync.Mutex
 	rAEAD    cipher.AEAD
 	rNonce   [nonceSize]byte
-	leftover []byte // owned buffer holding decrypted-but-undelivered payload
-	lenBuf   []byte // scratch for reading the encrypted length header
-	payBuf   []byte // scratch for reading the encrypted payload block
-	padBuf   []byte // scratch for discarding incoming random padding
+	leftover []byte                    // view into payBuf, drained before reading another frame
+	lenBuf   [lenHdrLen + tagSize]byte // scratch for reading the encrypted length header
+	payBuf   []byte                    // scratch for reading the encrypted payload block
+	padBuf   [maxPad]byte              // scratch for discarding incoming random padding
 
 	writeMu sync.Mutex
 	wAEAD   cipher.AEAD
@@ -219,14 +219,23 @@ func newSecureConn(conn net.Conn, r io.Reader) *SecureConn {
 	if r == nil {
 		r = conn
 	}
-	return &SecureConn{
-		Conn:    conn,
-		reader:  r,
-		lenBuf:  make([]byte, lenHdrLen+tagSize),
-		payBuf:  make([]byte, maxChunk+tagSize),
-		padBuf:  make([]byte, maxPad),
-		frameBf: make([]byte, lenHdrLen+tagSize+maxChunk+tagSize+maxPad),
+	return &SecureConn{Conn: conn, reader: r}
+}
+
+// Keep idle connections small. A direction grows at most three times, even
+// when successive frames arrive with increasing lengths.
+func frameSpace(buf []byte, n, limit int) []byte {
+	if cap(buf) < n {
+		size := 2048
+		if n > size {
+			size = 8192
+		}
+		if n > size {
+			size = limit
+		}
+		buf = make([]byte, size)
 	}
+	return buf[:n]
 }
 
 // writeChunk seals a single (<= maxChunk) plaintext into one AEAD frame:
@@ -240,7 +249,9 @@ func newSecureConn(conn net.Conn, r io.Reader) *SecureConn {
 func (c *SecureConn) writeChunk(plaintext []byte) error {
 	padLen := randPad()
 
-	var lenHdr [lenHdrLen]byte
+	const overhead = lenHdrLen + 2*tagSize + maxPad
+	c.frameBf = frameSpace(c.frameBf, len(plaintext)+overhead, maxChunk+overhead)
+	lenHdr := c.frameBf[:lenHdrLen]
 	binary.BigEndian.PutUint16(lenHdr[0:2], uint16(len(plaintext)))
 	binary.BigEndian.PutUint16(lenHdr[2:4], uint16(padLen))
 
@@ -284,10 +295,10 @@ func (c *SecureConn) Write(p []byte) (int, error) {
 // returns the payload as a slice into c.payBuf.
 func (c *SecureConn) readChunk() ([]byte, error) {
 	// Length header.
-	if _, err := io.ReadFull(c.reader, c.lenBuf); err != nil {
+	if _, err := io.ReadFull(c.reader, c.lenBuf[:]); err != nil {
 		return nil, err
 	}
-	hdr, err := c.rAEAD.Open(c.lenBuf[:0], c.rNonce[:], c.lenBuf, nil)
+	hdr, err := c.rAEAD.Open(c.lenBuf[:0], c.rNonce[:], c.lenBuf[:], nil)
 	if err != nil {
 		return nil, ErrAuth
 	}
@@ -299,7 +310,8 @@ func (c *SecureConn) readChunk() ([]byte, error) {
 	}
 
 	// Payload block.
-	enc := c.payBuf[:payloadLen+tagSize]
+	c.payBuf = frameSpace(c.payBuf, payloadLen+tagSize, maxChunk+tagSize)
+	enc := c.payBuf
 	if _, err := io.ReadFull(c.reader, enc); err != nil {
 		return nil, err
 	}
@@ -319,29 +331,23 @@ func (c *SecureConn) readChunk() ([]byte, error) {
 	return plain, nil
 }
 
-// Read delivers decrypted payload bytes, buffering any remainder that does not
-// fit in p. The remainder is copied into an owned buffer so the shared payBuf
-// can be safely reused by the next readChunk.
+// Read drains the previous frame before readChunk can reuse its storage.
+// No slice of the internal buffer is returned to the caller.
 func (c *SecureConn) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-
-	if len(c.leftover) > 0 {
-		n := copy(p, c.leftover)
-		c.leftover = c.leftover[n:]
-		return n, nil
+	if len(c.leftover) == 0 {
+		plain, err := c.readChunk()
+		if err != nil {
+			return 0, err
+		}
+		c.leftover = plain
 	}
-
-	plain, err := c.readChunk()
-	if err != nil {
-		return 0, err
-	}
-
-	n := copy(p, plain)
-	if n < len(plain) {
-		// Copy the remainder into an owned buffer; payBuf is reused next call.
-		c.leftover = append(c.leftover[:0:0], plain[n:]...)
-	}
+	n := copy(p, c.leftover)
+	c.leftover = c.leftover[n:]
 	return n, nil
 }
 

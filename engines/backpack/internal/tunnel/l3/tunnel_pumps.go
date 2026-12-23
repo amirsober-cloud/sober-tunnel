@@ -33,11 +33,8 @@ func (t *Tunnel) pumpFromTUN(ctx context.Context) {
 	// Separate buffers rather than one reused for every packet, because a batch
 	// send has to hold all of them at once — the single `out` buffer this used
 	// worked only because each packet was written before the next was sealed.
-	sealedSize := t.cfg.MTU + t.encap.Overhead() + dataOverhead
+	sealedSize := t.cfg.MTU + t.encap.Overhead() + dataOverhead + headerLen
 	sealed := make([][]byte, batch)
-	for i := range sealed {
-		sealed[i] = make([]byte, 0, sealedSize)
-	}
 	// The slice handed to the carrier: the first k sealed packets of this
 	// round, re-sliced rather than rebuilt.
 	ready := make([][]byte, batch)
@@ -96,7 +93,7 @@ func (t *Tunnel) pumpFromTUN(ctx context.Context) {
 			// AutoMTU can raise the packet size beyond the configured initial
 			// capacity. Keep the grown scratch instead of allocating per packet.
 			frame = wrapped[:0]
-			out, err := sess.seal(sealed[k][:0], wrapped)
+			out, err := sess.seal(batchScratch(sealed[k], len(wrapped)+dataOverhead+headerLen, sealedSize), wrapped)
 			if err != nil {
 				t.stats.dropped.Add(1)
 				t.log.Warnf("l3: sealing a packet: %v", err)
@@ -213,9 +210,6 @@ func (t *Tunnel) pumpFromCarrier(ctx context.Context) {
 	// large one before the kernel sees them (GRO). A batch is whatever the
 	// carrier read had in hand, so nothing waits for it to fill.
 	plains := make([][]byte, batch)
-	for i := range plains {
-		plains[i] = make([]byte, 0, maxMTU+256)
-	}
 	pending := make([][]byte, 0, batch)
 	sizes := make([]int, batch)
 	froms := make([]net.Addr, batch)
@@ -257,7 +251,8 @@ func (t *Tunnel) pumpFromCarrier(ctx context.Context) {
 		pending = pending[:0]
 		for i := 0; i < got; i++ {
 			var inner []byte
-			plains[i], inner = t.route(plains[i], bufs[i][:sizes[i]], froms[i])
+			scratch := batchScratch(plains[i], sizes[i], 2048)
+			plains[i], inner = t.route(scratch, bufs[i][:sizes[i]], froms[i])
 			if inner != nil {
 				pending = append(pending, inner)
 			}

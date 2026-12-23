@@ -36,3 +36,16 @@ Run from the workspace root. The load test uses Windows performance counters. Ru
     go test -run '^$' -bench 'Benchmark(IdleBuffers|PartialReads)' -benchmem -count 5 -cpu 1 ./engines/camouflage/internal/securestream
     go test -tags loadbench -v -run '^TestLocalLoad$' -count 5 -cpu 4 ./engines/camouflage/internal/securestream
     go test -run TestBatchScratch -bench BenchmarkReceiveScratch -benchmem -cpu 1 ./engines/backpack/internal/tunnel/l3
+
+## Quality follow-up
+
+Six additional runs per build on the same host, reversing the build order every pair. The 1400-byte benchmark ran for one second per sample. Load conditions were unchanged. Values are medians, v0.5.2 / phase 3.
+
+| Test | Bulk MB/s | p95 µs | p99 µs |
+|---|---:|---:|---:|
+| 4 streams | 1553.34 / 1505.80 | 27.85 / 27.75 | 62.65 / 68.25 |
+| 16 streams | 1858.17 / 1735.73 | 17.20 / 18.25 | 54.75 / 60.10 |
+
+The 1400-byte echo took 8083 / 8144 ns. At 16 streams phase 3 was slower in five of six pairs. The ranges overlap (1784–2258 / 1474–2403 MB/s). Hold rollout until Linux tests resolve the throughput and tail latency risk.
+
+The duplex test checks both payloads and exact counters across frame boundaries. It passed 100 repetitions alongside buffer growth and padding variation. Temporary Go overlays also paired each new endpoint with its v0.5.2 counterpart for 30 runs per orientation, checking the new endpoint's counters. Framing and padding compatibility alone cannot establish network detectability.

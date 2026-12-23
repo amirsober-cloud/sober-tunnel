@@ -52,12 +52,13 @@ type YamuxSession struct {
 	mu           sync.RWMutex
 
 	// Adaptive mode (see adaptive.go).
-	quietSeen  uint64    // cumulativeBytes at the last health check; guarded by the pool's mu
-	quietSince time.Time // when bytes last moved, as the health checks saw it; likewise
-	loadKbps   atomic.Int64
-	askedAt    atomic.Int64
-	lastHeard  atomic.Int64
-	probing    atomic.Bool
+	quietSeen        uint64    // cumulativeBytes at the last health check; guarded by the pool's mu
+	quietSince       time.Time // when bytes last moved, as the health checks saw it; likewise
+	loadKbps         atomic.Int64
+	udpPressureUntil atomic.Int64
+	askedAt          atomic.Int64
+	lastHeard        atomic.Int64
+	probing          atomic.Bool
 
 	// Stall watch (see stall.go): a number for the logs, and the log of a pool that
 	// watches its streams.

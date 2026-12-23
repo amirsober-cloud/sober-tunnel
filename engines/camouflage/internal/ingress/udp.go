@@ -88,6 +88,8 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 	// A. Client -> tunnel (drop-on-congestion).
 	go func() {
 		defer closeAll()
+		reporter, _ := stream.(interface{ ReportUDPBacklog() })
+		var pressure udpPressure
 		buf := make([]byte, udpBufSize)
 		for {
 			n, src, err := relay.ReadFromUDP(buf)
@@ -98,6 +100,14 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 			addr, off, err := tunproto.ParseSocksUDPHeader(buf[:n])
 			if err != nil {
 				continue // malformed or fragmented -> drop
+			}
+			if reporter != nil {
+				depth := len(sendCh)
+				if depth < udpQueueDepth/4 {
+					pressure.since = time.Time{}
+				} else if pressure.observe(time.Now(), depth) {
+					reporter.ReportUDPBacklog()
+				}
 			}
 			data := make([]byte, n-off)
 			copy(data, buf[off:n])
@@ -135,4 +145,19 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 	}()
 
 	<-done
+}
+
+// Ignore brief bursts. Repeated saturation refreshes the signal at most
+// twice per second without timers or probing traffic.
+type udpPressure struct{ since, next time.Time }
+
+func (p *udpPressure) observe(now time.Time, depth int) bool {
+	if p.since.IsZero() {
+		p.since = now
+	}
+	if now.Before(p.next) || (depth < udpQueueDepth && now.Sub(p.since) < 50*time.Millisecond) {
+		return false
+	}
+	p.next = now.Add(500 * time.Millisecond)
+	return true
 }

@@ -160,6 +160,11 @@ func (np *NodePool) pick(skip []*YamuxSession) *YamuxSession {
 		// An open stream may be an idle one of a browser, so traffic weighs more; the
 		// count still spreads a burst of new streams.
 		score := s.getLoad() + 0.2*float64(s.ActiveStreams())
+		if np.label == "udp" && s.udpPressureUntil.Load() > now.UnixNano() {
+			// A blocked pipe can look idle by throughput alone. Prefer a
+			// responsive alternative, but never exclude the last usable pipe.
+			score += 1e5
+		}
 		if s.silentFor(now) > stallSuspect {
 			score += 1e6
 		}
@@ -213,3 +218,15 @@ func (ys *YamuxSession) quietFor(now time.Time) time.Duration {
 
 func (ys *YamuxSession) setLoad(mbps float64) { ys.loadKbps.Store(int64(mbps * 1000)) }
 func (ys *YamuxSession) getLoad() float64     { return float64(ys.loadKbps.Load()) / 1000 }
+
+// ReportUDPBacklog affects only future UDP associations. Several streams
+// can share a pipe, so an older observation must not shorten the cooldown.
+func (m *monitoredStream) ReportUDPBacklog() {
+	until := time.Now().Add(2 * time.Second).UnixNano()
+	expiry := &m.parent.udpPressureUntil
+	for old := expiry.Load(); old < until; old = expiry.Load() {
+		if expiry.CompareAndSwap(old, until) {
+			return
+		}
+	}
+}

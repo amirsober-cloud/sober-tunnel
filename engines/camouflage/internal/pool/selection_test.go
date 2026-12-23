@@ -155,3 +155,33 @@ func BenchmarkPoolSelection(b *testing.B) {
 		np.pick(nil)
 	}
 }
+
+func TestUDPBacklogSelection(t *testing.T) {
+	a, b := selectionSession(t), selectionSession(t)
+	b.setLoad(12)
+	p := &NodePool{label: "udp", sessions: []*YamuxSession{a, b}}
+	active, err := p.getStreamLeastLoaded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.Close()
+	active.(*monitoredStream).ReportUDPBacklog()
+	if p.pick(nil) != b {
+		t.Fatal("backlogged pipe still preferred")
+	}
+	if p.pick([]*YamuxSession{b}) != a {
+		t.Fatal("lost fallback")
+	}
+	if _, err := active.Write([]byte("still live")); err != nil {
+		t.Fatal(err)
+	}
+	p.label = "tcp"
+	if p.pick(nil) != a {
+		t.Fatal("UDP pressure influenced TCP")
+	}
+	p.label = "udp"
+	a.udpPressureUntil.Store(time.Now().Add(-time.Millisecond).UnixNano())
+	if p.pick(nil) != a {
+		t.Fatal("cooldown did not expire")
+	}
+}

@@ -134,3 +134,22 @@ func TestRelayUDP(t *testing.T) {
 	// Closing the control conn should tear the association down.
 	ctrlA.Close()
 }
+
+func TestUDPPressure(t *testing.T) {
+	var p udpPressure
+	start := time.Now()
+	for _, tc := range []struct {
+		ms, depth int
+		report    bool
+	}{
+		{0, 64, false}, {49, 65, false}, {50, 128, true}, {51, 256, false}, {549, 256, false}, {550, 256, true},
+	} {
+		if p.observe(start.Add(time.Duration(tc.ms)*time.Millisecond), tc.depth) != tc.report {
+			t.Fatal(tc)
+		}
+	}
+	var full udpPressure
+	if !full.observe(start, udpQueueDepth) {
+		t.Fatal("full queue missed")
+	}
+}

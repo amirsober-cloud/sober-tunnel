@@ -339,15 +339,19 @@ func (c *SecureConn) Read(p []byte) (int, error) {
 	}
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	if len(c.leftover) == 0 {
-		plain, err := c.readChunk()
-		if err != nil {
-			return 0, err
-		}
-		c.leftover = plain
+	if len(c.leftover) != 0 {
+		n := copy(p, c.leftover)
+		c.leftover = c.leftover[n:]
+		return n, nil
 	}
-	n := copy(p, c.leftover)
-	c.leftover = c.leftover[n:]
+	plain, err := c.readChunk()
+	if err != nil {
+		return 0, err
+	}
+	n := copy(p, plain)
+	if n < len(plain) {
+		c.leftover = plain[n:]
+	}
 	return n, nil
 }
 

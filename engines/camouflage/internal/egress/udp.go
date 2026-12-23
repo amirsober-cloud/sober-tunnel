@@ -55,8 +55,9 @@ func handleUDPStream(stream net.Conn) {
 		mu.Unlock()
 	}()
 
+	var rx tunproto.DatagramBuffer
 	for {
-		addr, payload, err := tunproto.ReadDatagram(stream)
+		addr, payload, err := rx.Read(stream)
 		if err != nil {
 			return
 		}
@@ -96,6 +97,7 @@ func handleUDPStream(stream net.Conn) {
 func udpResponseReader(f *udpFlow, key string, stream net.Conn, streamWriteMu *sync.Mutex, closeFlow func(string)) {
 	defer closeFlow(key)
 	buf := make([]byte, udpReadBufSize)
+	var tx tunproto.DatagramBuffer
 	for {
 		n, err := f.conn.Read(buf)
 		if err != nil {
@@ -103,7 +105,7 @@ func udpResponseReader(f *udpFlow, key string, stream net.Conn, streamWriteMu *s
 		}
 		f.timer.Reset(udpIdleTimeout)
 		streamWriteMu.Lock()
-		werr := tunproto.WriteDatagram(stream, f.target, buf[:n])
+		werr := tx.Write(stream, f.target, buf[:n])
 		streamWriteMu.Unlock()
 		if werr != nil {
 			return

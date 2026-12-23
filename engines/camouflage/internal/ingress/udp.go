@@ -72,12 +72,13 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 	// Writer: drains the queue to the tunnel stream (single writer -> no stream mutex).
 	go func() {
 		defer closeAll()
+		var tx tunproto.DatagramBuffer
 		for {
 			select {
 			case <-done:
 				return
 			case d := <-sendCh:
-				if err := tunproto.WriteDatagram(stream, d.addr, d.data); err != nil {
+				if err := tx.Write(stream, d.addr, d.data); err != nil {
 					return
 				}
 			}
@@ -111,8 +112,9 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 	// B. Tunnel -> client.
 	go func() {
 		defer closeAll()
+		var rx tunproto.DatagramBuffer
 		for {
-			addr, payload, err := tunproto.ReadDatagram(stream)
+			addr, payload, err := rx.Read(stream)
 			if err != nil {
 				return
 			}

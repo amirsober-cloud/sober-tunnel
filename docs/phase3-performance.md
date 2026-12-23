@@ -49,3 +49,11 @@ Six additional runs per build on the same host, reversing the build order every 
 The 1400-byte echo took 8083 / 8144 ns. At 16 streams phase 3 was slower in five of six pairs. The ranges overlap (1784–2258 / 1474–2403 MB/s). Hold rollout until Linux tests resolve the throughput and tail latency risk.
 
 The duplex test checks both payloads and exact counters across frame boundaries. It passed 100 repetitions alongside buffer growth and padding variation. Temporary Go overlays also paired each new endpoint with its v0.5.2 counterpart for 30 runs per orientation, checking the new endpoint's counters. Framing and padding compatibility alone cannot establish network detectability.
+
+## UDP and full-frame read follow-up
+
+Five alternating local runs after avoiding leftover updates on complete reads. Median 16-stream throughput was 1231.51 / 1231.22 MB/s (baseline / candidate), with candidate runs ranging from 1155 to 2469 MB/s. Four-stream throughput was 999.99 / 947.57 MB/s. The high variance and four-stream result leave the release gate open for Linux validation.
+
+For a 1350-byte IPv4 payload, BenchmarkDatagramFrame measured a median of 454.4 ns and 4232 allocated bytes per write/read pair with the original v0.5.2 functions, versus 93.73 ns and 4 bytes with reusable direction-specific buffers. Five 300 ms runs used one execution slot. This isolates framing in memory.
+
+TestHandleUDPStreamRelay sent 256 variable-size datagrams per run through a SecureConn pipe and egress to a loopback UDP responder. Ten repeated runs passed. The test excludes SOCKS negotiation, the production connection pool, network loss and Hysteria. The SOCKS5 UDP association still uses an ordered stream between endpoints. Verify real QUIC goodput, packet loss and tail latency under concurrent load before deployment.

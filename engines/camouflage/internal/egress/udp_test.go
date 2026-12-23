@@ -1,11 +1,13 @@
 package egress
 
 import (
+	"bytes"
 	"errors"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/securestream"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tunproto"
 )
 
@@ -34,25 +36,42 @@ func TestHandleUDPStreamRelay(t *testing.T) {
 	}
 	defer func() { dialUDP = orig }()
 
-	streamHub, streamEgress := net.Pipe()
-	defer streamHub.Close()
-	go handleUDPStream(streamEgress)
-
-	target := tunproto.Addr{IP: net.ParseIP("8.8.8.8"), Port: 53}
-	if err := tunproto.WriteDatagram(streamHub, target, []byte("hello-udp")); err != nil {
+	hub, edge := net.Pipe()
+	defer hub.Close()
+	defer edge.Close()
+	const key = "udp-relay-test-token"
+	stopped := make(chan error, 1)
+	go func() {
+		defer edge.Close()
+		stream, err := securestream.ServerHandshake(edge, edge, key, nil)
+		if err == nil {
+			handleUDPStream(stream)
+		}
+		stopped <- err
+	}()
+	streamHub, err := securestream.ClientHandshake(hub, hub, key)
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	streamHub.SetReadDeadline(time.Now().Add(3 * time.Second))
-	addr, payload, err := tunproto.ReadDatagram(streamHub)
-	if err != nil {
-		t.Fatalf("read response: %v", err)
+	if err := streamHub.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	if addr.HostPort() != "8.8.8.8:53" {
-		t.Fatalf("response source = %q, want 8.8.8.8:53", addr.HostPort())
+	target := tunproto.Addr{IP: net.IPv4(192, 0, 2, 1), Port: 443}
+	var tx, rx tunproto.DatagramBuffer
+	for i := range 256 {
+		size := []int{1200, 1350, 1400, 1452, 37}[i%5]
+		want := bytes.Repeat([]byte{byte(i)}, size)
+		if err := tx.Write(streamHub, target, want); err != nil {
+			t.Fatal(err)
+		}
+		addr, payload, err := rx.Read(streamHub)
+		if err != nil || addr.HostPort() != target.HostPort() || !bytes.Equal(payload, want) {
+			t.Fatalf("datagram %d failed: %v", i, err)
+		}
 	}
-	if string(payload) != "hello-udp" {
-		t.Fatalf("response payload = %q", payload)
+	hub.Close()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -213,10 +213,30 @@ func decodeAddr(b []byte) (Addr, int, error) {
 	}
 }
 
+// DatagramBuffer is scratch for a single serialized reader or writer.
+// Use separate buffers for each direction of a full-duplex stream.
+type DatagramBuffer struct {
+	header [2]byte
+	data   []byte
+}
+
+func (b *DatagramBuffer) space(n int) []byte {
+	if cap(b.data) < n {
+		b.data = make([]byte, max(2048, n))
+	}
+	return b.data[:n]
+}
+
 // WriteDatagram frames one datagram as [u16 recordLen][ATYP][ADDR][PORT][payload]
 // and writes it in a single Write. Callers with concurrent writers to the same
 // stream must serialize their WriteDatagram calls externally.
 func WriteDatagram(w io.Writer, addr Addr, payload []byte) error {
+	var b DatagramBuffer
+	return b.Write(w, addr, payload)
+}
+
+// Write emits a whole record in one call without retaining the payload.
+func (b *DatagramBuffer) Write(w io.Writer, addr Addr, payload []byte) error {
 	recordLen := addr.encodedLen() + len(payload)
 	if recordLen == 0 {
 		return errEmptyChunk
@@ -224,7 +244,7 @@ func WriteDatagram(w io.Writer, addr Addr, payload []byte) error {
 	if recordLen > maxRecord {
 		return errRecordLen
 	}
-	buf := make([]byte, 2+recordLen)
+	buf := b.space(2 + recordLen)
 	binary.BigEndian.PutUint16(buf[0:2], uint16(recordLen))
 	n := addr.encode(buf[2:])
 	copy(buf[2+n:], payload)
@@ -235,15 +255,20 @@ func WriteDatagram(w io.Writer, addr Addr, payload []byte) error {
 // ReadDatagram reads one framed datagram, returning its destination/source
 // address and an owned copy of the payload.
 func ReadDatagram(r io.Reader) (Addr, []byte, error) {
-	var lenBuf [2]byte
-	if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
+	var b DatagramBuffer
+	return b.Read(r)
+}
+
+// Read returns an owned address and a payload valid until the next use of b.
+func (b *DatagramBuffer) Read(r io.Reader) (Addr, []byte, error) {
+	if _, err := io.ReadFull(r, b.header[:]); err != nil {
 		return Addr{}, nil, err
 	}
-	recordLen := int(binary.BigEndian.Uint16(lenBuf[:]))
+	recordLen := int(binary.BigEndian.Uint16(b.header[:]))
 	if recordLen == 0 {
 		return Addr{}, nil, errEmptyChunk
 	}
-	record := make([]byte, recordLen)
+	record := b.space(recordLen)
 	if _, err := io.ReadFull(r, record); err != nil {
 		return Addr{}, nil, err
 	}
@@ -251,9 +276,7 @@ func ReadDatagram(r io.Reader) (Addr, []byte, error) {
 	if err != nil {
 		return Addr{}, nil, err
 	}
-	payload := make([]byte, recordLen-n)
-	copy(payload, record[n:])
-	return addr, payload, nil
+	return addr, record[n:recordLen:recordLen], nil
 }
 
 // AddrFromUDP builds an Addr from a resolved UDP address (used for egress->hub

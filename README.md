@@ -67,7 +67,7 @@ disabled by default; enable it only after both ends are upgraded. See the
 
 ## Build and install
 
-Requires Go 1.26.11 or newer. Production management requires Linux + systemd. Source builds also require a C compiler, flex and bison; the build verifies and statically links pinned libpcap. Published binaries need no compiler or libpcap installation.
+Requires Go 1.26.12 or newer. Production management requires Linux + systemd. Source builds also require a C compiler, flex and bison; the build verifies and statically links pinned libpcap. Published binaries need no compiler or libpcap installation.
 
 ```sh
 bash scripts/build.sh

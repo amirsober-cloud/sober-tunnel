@@ -1,12 +1,14 @@
 package core
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/mimicmgr"
 )
 
 // Restarting everything onto a new binary, from wherever the request came.
@@ -57,14 +59,18 @@ func OwnUnit() string {
 	return ""
 }
 
-// RestartForNewBinary restarts every tunnel, then the monitor and the panel, and
+// RestartForNewBinary restarts the captured active BackPack tunnels and active
+// Camouflage tunnels, then the monitor and the panel, and
 // returns the units it deliberately left for RestartLater because the caller
 // runs inside them.
-func RestartForNewBinary(logf func(string)) (ok, failed int, later []string) {
+func RestartForNewBinary(logf func(string), activeBackpack []string) (ok, failed int, later []string) {
 	if logf == nil {
 		logf = func(string) {}
 	}
-	ok, failed = RestartAll()
+	ok, failed = mimicmgr.Default.RestartActive(context.Background())
+	backpackOK, backpackFailed := restartBackpackServices(activeBackpack)
+	ok += backpackOK
+	failed += backpackFailed
 
 	own := OwnUnit()
 	if own == app.MonitorService {

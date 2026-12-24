@@ -27,6 +27,9 @@ type SnapshotMeta struct {
 	Created string   `json:"created"` // RFC3339
 	Reason  string   `json:"reason"`  // e.g. "pre-update"
 	Tunnels []string `json:"tunnels"` // tunnel names captured
+	// nil means a snapshot created before active-service state was recorded;
+	// an empty non-nil slice means no BackPack service was active.
+	ActiveBackpackServices []string `json:"active_backpack_services"`
 }
 
 // Snapshot is a restorable point-in-time copy of the binary and all configs.
@@ -42,6 +45,7 @@ func Root() string { return app.InstallDir + "/snapshots" }
 // TakeSnapshot copies the running binary and the whole config directory into a
 // timestamped folder so a failed update or a bad config change can be undone.
 func TakeSnapshot(reason string) (Snapshot, error) {
+	activeBackpack := core.ActiveBackpackServices()
 	stamp := time.Now().Format("20060102-150405")
 	dir := filepath.Join(Root(), reason+"-"+stamp)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -73,11 +77,12 @@ func TakeSnapshot(reason string) (Snapshot, error) {
 		names = append(names, t.Name)
 	}
 	meta := SnapshotMeta{
-		Stamp:   stamp,
-		Version: app.Version,
-		Created: time.Now().UTC().Format(time.RFC3339),
-		Reason:  reason,
-		Tunnels: names,
+		Stamp:                  stamp,
+		Version:                app.Version,
+		Created:                time.Now().UTC().Format(time.RFC3339),
+		Reason:                 reason,
+		Tunnels:                names,
+		ActiveBackpackServices: activeBackpack,
 	}
 	data, _ := json.MarshalIndent(meta, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), data, 0600); err != nil {
@@ -128,13 +133,20 @@ func pruneSnapshots() {
 }
 
 // RestoreSnapshot puts the binary and configs from a snapshot back in place,
-// re-registers a unit for every tunnel it contains and restarts everything.
+// re-registers units and restarts only the captured active tunnels.
 func RestoreSnapshot(s Snapshot, logf func(string)) error {
 	if logf == nil {
 		logf = func(string) {}
 	}
 	if s.Dir == "" || !core.FileExists(filepath.Join(s.Dir, "meta.json")) {
 		return fmt.Errorf("snapshot not found or incomplete: %s", s.Dir)
+	}
+
+	activeBackpack := s.Meta.ActiveBackpackServices
+	if activeBackpack == nil {
+		// Legacy snapshots do not record state: preserve the services running
+		// now rather than guessing that every discovered tunnel should start.
+		activeBackpack = core.ActiveBackpackServices()
 	}
 
 	// 1) Binary.
@@ -164,7 +176,7 @@ func RestoreSnapshot(s Snapshot, logf func(string)) error {
 		}
 	}
 
-	// 3) Re-register and restart everything.
+	// 3) Re-register units and restart the intended active set.
 	if err := mimicmgr.Default.Reconcile(context.Background()); err != nil {
 		return fmt.Errorf("restoring camouflage units: %w", err)
 	}
@@ -176,7 +188,7 @@ func RestoreSnapshot(s Snapshot, logf func(string)) error {
 	// The same order as the update itself, for the same reason: a rollback
 	// started from the panel runs inside the panel's unit. See
 	// core/restartorder.go.
-	ok, failed, later := core.RestartForNewBinary(logf)
+	ok, failed, later := core.RestartForNewBinary(logf, activeBackpack)
 	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
 	if len(later) > 0 {
 		logf(strings.Join(later, ", ") + " restarts next — this connection drops for a moment.")

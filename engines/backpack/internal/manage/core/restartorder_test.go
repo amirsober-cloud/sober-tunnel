@@ -54,7 +54,7 @@ func TestOwnUnitReadsTheCgroup(t *testing.T) {
 	for body, want := range map[string]string{
 		"0::/system.slice/sober-tunnel-webui.service\n":                                app.WebUIService,
 		"12:pids:/\n1:name=systemd:/system.slice/sober-tunnel-monitor.service\n0::/\n": app.MonitorService,
-		"0::/user.slice/user-0.slice/session-3.scope\n":                            "",
+		"0::/user.slice/user-0.slice/session-3.scope\n":                                "",
 	} {
 		fakeCgroup(t, body)
 		if got := OwnUnit(); got != want {
@@ -69,7 +69,7 @@ func TestTheCallersOwnUnitIsLeftForLast(t *testing.T) {
 	calls := recordSystemctl(t)
 	fakeCgroup(t, "0::/system.slice/"+app.WebUIService+"\n")
 
-	_, _, later := RestartForNewBinary(nil)
+	_, _, later := RestartForNewBinary(nil, nil)
 
 	for _, c := range *calls {
 		if c == "restart "+app.WebUIService {
@@ -101,7 +101,7 @@ func TestFromTheMonitorTheMonitorIsLeftForLast(t *testing.T) {
 	t.Cleanup(func() { deferred.take() })
 	fakeCgroup(t, "0::/system.slice/"+app.MonitorService+"\n")
 
-	_, _, later := RestartForNewBinary(nil)
+	_, _, later := RestartForNewBinary(nil, nil)
 	for _, c := range *calls {
 		if c == "restart "+app.MonitorService {
 			t.Fatalf("the bot restarted its own unit in line: %v", *calls)
@@ -117,7 +117,7 @@ func TestFromASessionEverythingRestartsInLine(t *testing.T) {
 	calls := recordSystemctl(t)
 	fakeCgroup(t, "0::/user.slice/user-0.slice/session-3.scope\n")
 
-	_, _, later := RestartForNewBinary(nil)
+	_, _, later := RestartForNewBinary(nil, nil)
 	if len(later) != 0 {
 		t.Fatalf("later = %v, want nothing deferred", later)
 	}
@@ -150,7 +150,7 @@ func TestAMachineWithoutThePanelIsNotWarnedAboutIt(t *testing.T) {
 	unitCache.Forget()
 
 	var warnings []string
-	RestartForNewBinary(func(s string) { warnings = append(warnings, s) })
+	RestartForNewBinary(func(s string) { warnings = append(warnings, s) }, nil)
 	for _, c := range *calls {
 		if c == "restart "+app.WebUIService {
 			t.Fatal("a panel that is not installed was restarted")
@@ -160,5 +160,32 @@ func TestAMachineWithoutThePanelIsNotWarnedAboutIt(t *testing.T) {
 		if strings.Contains(w, "web panel") {
 			t.Fatalf("warned about a panel that is not installed: %q", w)
 		}
+	}
+}
+
+// An enabled but deliberately stopped tunnel must not be restarted simply
+// because an update replaced the binary. Explicit RestartAll is separate.
+func TestUpdateRestartsOnlyCapturedActiveBackpackServices(t *testing.T) {
+	calls := recordSystemctl(t)
+	fakeCgroup(t, "0::/user.slice/user-0.slice/session-3.scope\n")
+	running := app.ServiceName("running")
+	stopped := app.ServiceName("stopped")
+	plan := activeBackpackServices([]Tunnel{{Service: running}, {Service: stopped}}, func(unit string) bool { return unit == running })
+	if len(plan) != 1 || plan[0] != running {
+		t.Fatalf("active set = %v", plan)
+	}
+	RestartForNewBinary(nil, plan)
+	joined := strings.Join(*calls, "\n")
+	if !strings.Contains(joined, "restart "+running) || strings.Contains(joined, "restart "+stopped) {
+		t.Fatalf("unexpected restart plan: %v", *calls)
+	}
+	*calls = nil
+	empty := activeBackpackServices([]Tunnel{{Service: stopped}}, func(string) bool { return false })
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("empty plan must be distinguishable from legacy missing metadata: %v", empty)
+	}
+	RestartForNewBinary(nil, empty)
+	if strings.Contains(strings.Join(*calls, "\n"), "restart "+stopped) {
+		t.Fatalf("stopped tunnel restarted: %v", *calls)
 	}
 }

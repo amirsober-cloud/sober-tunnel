@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Fix Linux AMD64 startup on older CPU profiles without AVX. Fix UDP flow retirement so a stale reader cannot close a replacement connection; reduce buffer allocations and reuse memory across UDP flows. Includes Phase 3 memory and connection-management changes. Back up configuration, use direct SSH, and validate one peer pair before upgrading additional hosts."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Fix Linux AMD64 startup on older CPU profiles without AVX. Fix UDP flow retirement so a stale reader cannot close a replacement connection; reduce buffer allocations and reuse memory across UDP flows. Includes Phase 3 memory and connection-management changes. Subsequent updates restart previously active BackPack tunnels without starting intentionally stopped tunnels. Back up configuration, use direct SSH, and validate one peer pair before upgrading additional hosts."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

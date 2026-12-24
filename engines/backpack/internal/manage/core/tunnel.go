@@ -216,6 +216,37 @@ func RestartAll() (ok, failed int) {
 	return ok, failed
 }
 
+// ActiveBackpackServices takes a fresh snapshot of the BackPack services that
+// are actually active. A stopped service may remain enabled at boot; it is
+// not consent to start it during an upgrade.
+func ActiveBackpackServices() []string {
+	unitCache.Forget()
+	return activeBackpackServices(List(), IsActive)
+}
+
+func activeBackpackServices(tunnels []Tunnel, isActive func(string) bool) []string {
+	services := make([]string, 0, len(tunnels))
+	for _, t := range tunnels {
+		if isActive(t.Service) {
+			services = append(services, t.Service)
+		}
+	}
+	return services
+}
+
+// restartBackpackServices restarts the operator's captured active set only.
+// RestartAll remains the explicit, separate command that starts/restarts all.
+func restartBackpackServices(services []string) (ok, failed int) {
+	for _, service := range services {
+		if err := RestartService(service); err != nil {
+			failed++
+		} else {
+			ok++
+		}
+	}
+	return ok, failed
+}
+
 // Find returns one tunnel by name.
 func Find(name string) (Tunnel, bool) {
 	for _, t := range List() {

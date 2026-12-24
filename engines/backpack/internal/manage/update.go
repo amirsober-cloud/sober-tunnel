@@ -574,12 +574,12 @@ func ApplyUpdate(logf func(string)) error {
 	// rollback. The monitor is (re)installed on the way, so upgrading does not
 	// leave a machine that predates it with no watchdog and no alerts.
 	logf("Restarting services...")
-	ok, failed, later := RestartForNewBinary(logf)
+	ok, failed, later := RestartForNewBinary(logf, snap.Meta.ActiveBackpackServices)
 	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
 
-	// Health check: every tunnel that has a unit must come back active.
+	// Health check: only tunnels active before the update must come back active.
 	logf("Checking health...")
-	if bad := unhealthyAfterUpdate(later); len(bad) > 0 {
+	if bad := unhealthyAfterUpdate(later, snap.Meta.ActiveBackpackServices); len(bad) > 0 {
 		logf("Health check FAILED for: " + strings.Join(bad, ", "))
 		logf("Rolling back to the previous version...")
 		if rerr := backup.RestoreSnapshot(snap, logf); rerr != nil {
@@ -610,7 +610,7 @@ func restartLast(units []string, logf func(string)) {
 //
 // skip names units restarted only after the check (the one hosting the caller),
 // which cannot be judged yet.
-func unhealthyAfterUpdate(skip []string) []string {
+func unhealthyAfterUpdate(skip, activeBackpack []string) []string {
 	skipped := func(unit string) bool { return slices.Contains(skip, unit) }
 	var bad []string
 	if !skipped(app.WebUIService) && fileExists(app.ServiceDir+"/"+app.WebUIService) &&
@@ -624,13 +624,20 @@ func unhealthyAfterUpdate(skip []string) []string {
 		!WaitServiceActive(app.MonitorService, 20*time.Second) {
 		bad = append(bad, "monitor")
 	}
-	for _, t := range List() {
-		// Only judge tunnels that are supposed to be running.
-		if !fileExists(app.ServiceDir + "/" + t.Service) {
+	bad = append(bad, unhealthyBackpackServices(skip, activeBackpack, WaitServiceActive)...)
+	return bad
+}
+
+// The health check judges the same set that the updater restarted, not all
+// config files on disk. A stopped service is not a failed upgrade.
+func unhealthyBackpackServices(skip, activeBackpack []string, wait func(string, time.Duration) bool) []string {
+	var bad []string
+	for _, service := range activeBackpack {
+		if slices.Contains(skip, service) {
 			continue
 		}
-		if !WaitServiceActive(t.Service, 20*time.Second) {
-			bad = append(bad, t.Name)
+		if !wait(service, 20*time.Second) {
+			bad = append(bad, service)
 		}
 	}
 	return bad

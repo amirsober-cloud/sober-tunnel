@@ -5,6 +5,26 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 command -v systemctl >/dev/null
 test -x "$root/build/sober-tunnel" || { echo 'Build sober-tunnel first: bash scripts/build.sh' >&2; exit 1; }
 test -x "$root/build/sober-tunnel-mimic" || { echo 'Build the native tools first: bash scripts/build.sh' >&2; exit 1; }
+# Probe both executables before changing any installation paths or services.
+# A native startup failure (notably SIGILL from a newer CPU ISA) must not
+# leave a partially installed bundle.
+check_startup() {
+    local binary="$1" status
+    shift
+    if "$binary" "$@" >/dev/null; then
+        return 0
+    else
+        status=$?
+        if [[ $status == 132 ]]; then
+            echo "CPU instruction incompatibility (SIGILL): $binary. Obtain a release built for your CPU; installing Go will not fix this binary." >&2
+        else
+            echo "Executable startup check failed ($status): $binary. Installation stopped before service changes." >&2
+        fi
+        exit "$status"
+    fi
+}
+check_startup "$root/build/sober-tunnel" -v
+check_startup "$root/build/sober-tunnel-mimic" version
 # Install a previously built local artifact. Never run upstream installers.
 install -d -m 0755 /opt/sober-tunnel /etc/sober-tunnel
 install -d -m 0700 /etc/sober-tunnel/mimic

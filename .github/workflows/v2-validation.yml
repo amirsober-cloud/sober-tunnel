@@ -38,7 +38,13 @@ jobs:
       - name: Package Linux executables
         env:
           GOARCH: ${{ matrix.arch }}
+          GOAMD64: v1
         run: bash scripts/package.sh
+      - name: Verify packaged amd64 executables on a baseline CPU
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get install -y qemu-user
+          bash scripts/check-amd64-baseline.sh build/sober-tunnel_linux_amd64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: sober-tunnel-linux-${{ matrix.arch }}
@@ -46,7 +52,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +76,7 @@ jobs:
           go test ./engines/backpack/internal/portaudit ./engines/backpack/config ./engines/backpack/internal/app ./engines/backpack/internal/mimicmgr ./engines/camouflage/internal/firewall
           go test ./engines/backpack/internal/manage -run 'Test(EveryConfigKey|ConnTestTable|L3Summary|ThePanelEditMoves|DirectUDPBudget)'
       - name: Build combined distribution
-        run: bash scripts/build.sh
+        run: GOAMD64=v1 bash scripts/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: integration-binaries

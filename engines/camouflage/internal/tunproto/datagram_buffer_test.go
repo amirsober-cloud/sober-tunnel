@@ -46,3 +46,24 @@ func BenchmarkDatagramFrame(b *testing.B) {
 		}
 	}
 }
+
+func TestDatagramBufferBoundedGrowth(t *testing.T) {
+	var b DatagramBuffer
+	growths := 0
+	for n := 2049; n <= 8192; n++ {
+		before := cap(b.data)
+		if len(b.space(n)) != n {
+			t.Fatal("wrong size")
+		}
+		if cap(b.data) > before {
+			growths++
+		}
+	}
+	if growths > 3 {
+		t.Fatalf("too many growth allocations: %d", growths)
+	}
+	b.space(maxRecord + 2)
+	if cap(b.data) > maxRecord+2 {
+		t.Fatal("capacity exceeds record limit")
+	}
+}

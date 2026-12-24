@@ -82,7 +82,9 @@ jobs:
 
   release:
     needs: [source, arm64]
-    runs-on: ubuntu-latest
+    # ubuntu-latest can supply an x86-64-v3 static libc. The public amd64
+    # binary must also start on baseline x86-64 guests without AVX.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
@@ -114,7 +116,12 @@ jobs:
         run: bash -n install.sh scripts/build.sh scripts/package.sh
 
       - name: Build both Linux executables and archive
-        run: GOARCH=amd64 bash scripts/package.sh
+        run: GOARCH=amd64 GOAMD64=v1 bash scripts/package.sh
+
+      - name: Verify packaged amd64 executables on a baseline CPU
+        run: |
+          sudo apt-get install -y qemu-user
+          bash scripts/check-amd64-baseline.sh build/sober-tunnel_linux_amd64.tar.gz
 
       - name: Run Linux engine and native pairing checks
         run: |

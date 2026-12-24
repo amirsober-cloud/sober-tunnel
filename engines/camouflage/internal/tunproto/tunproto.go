@@ -222,7 +222,8 @@ type DatagramBuffer struct {
 
 func (b *DatagramBuffer) space(n int) []byte {
 	if cap(b.data) < n {
-		b.data = make([]byte, max(2048, n))
+		// Grow geometrically, capped by the largest valid framed datagram.
+		b.data = make([]byte, min(maxRecord+2, max(n, max(2048, 2*cap(b.data)))))
 	}
 	return b.data[:n]
 }

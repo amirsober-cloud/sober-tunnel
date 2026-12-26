@@ -69,7 +69,7 @@ func TestTheCallersOwnUnitIsLeftForLast(t *testing.T) {
 	calls := recordSystemctl(t)
 	fakeCgroup(t, "0::/system.slice/"+app.WebUIService+"\n")
 
-	_, _, later := RestartForNewBinary(nil, nil)
+	_, _, later := RestartForNewBinary(nil, nil, nil)
 
 	for _, c := range *calls {
 		if c == "restart "+app.WebUIService {
@@ -101,7 +101,7 @@ func TestFromTheMonitorTheMonitorIsLeftForLast(t *testing.T) {
 	t.Cleanup(func() { deferred.take() })
 	fakeCgroup(t, "0::/system.slice/"+app.MonitorService+"\n")
 
-	_, _, later := RestartForNewBinary(nil, nil)
+	_, _, later := RestartForNewBinary(nil, nil, nil)
 	for _, c := range *calls {
 		if c == "restart "+app.MonitorService {
 			t.Fatalf("the bot restarted its own unit in line: %v", *calls)
@@ -117,7 +117,7 @@ func TestFromASessionEverythingRestartsInLine(t *testing.T) {
 	calls := recordSystemctl(t)
 	fakeCgroup(t, "0::/user.slice/user-0.slice/session-3.scope\n")
 
-	_, _, later := RestartForNewBinary(nil, nil)
+	_, _, later := RestartForNewBinary(nil, nil, nil)
 	if len(later) != 0 {
 		t.Fatalf("later = %v, want nothing deferred", later)
 	}
@@ -150,7 +150,7 @@ func TestAMachineWithoutThePanelIsNotWarnedAboutIt(t *testing.T) {
 	unitCache.Forget()
 
 	var warnings []string
-	RestartForNewBinary(func(s string) { warnings = append(warnings, s) }, nil)
+	RestartForNewBinary(func(s string) { warnings = append(warnings, s) }, nil, nil)
 	for _, c := range *calls {
 		if c == "restart "+app.WebUIService {
 			t.Fatal("a panel that is not installed was restarted")
@@ -174,7 +174,7 @@ func TestUpdateRestartsOnlyCapturedActiveBackpackServices(t *testing.T) {
 	if len(plan) != 1 || plan[0] != running {
 		t.Fatalf("active set = %v", plan)
 	}
-	RestartForNewBinary(nil, plan)
+	RestartForNewBinary(nil, plan, nil)
 	joined := strings.Join(*calls, "\n")
 	if !strings.Contains(joined, "restart "+running) || strings.Contains(joined, "restart "+stopped) {
 		t.Fatalf("unexpected restart plan: %v", *calls)
@@ -184,8 +184,26 @@ func TestUpdateRestartsOnlyCapturedActiveBackpackServices(t *testing.T) {
 	if empty == nil || len(empty) != 0 {
 		t.Fatalf("empty plan must be distinguishable from legacy missing metadata: %v", empty)
 	}
-	RestartForNewBinary(nil, empty)
+	RestartForNewBinary(nil, empty, nil)
 	if strings.Contains(strings.Join(*calls, "\n"), "restart "+stopped) {
 		t.Fatalf("stopped tunnel restarted: %v", *calls)
+	}
+}
+
+func TestFailedRestartReportsCapturedUnit(t *testing.T) {
+	defer deferred.take()
+	calls := recordSystemctl(t)
+	fakeCgroup(t, "0::/system.slice/"+app.WebUIService+"\n")
+	unit := app.ServiceName("live")
+	original := runSystemctl
+	runSystemctl = func(args ...string) (string, error) {
+		if args[0] == "restart" && args[1] == unit {
+			return "", errors.New("start failed")
+		}
+		return original(args...)
+	}
+	ok, bad, later := RestartForNewBinary(nil, []string{unit}, []string{})
+	if ok != 0 || len(bad) != 1 || !strings.Contains(bad[0], unit) || len(later) != 1 || later[0] != app.WebUIService {
+		t.Fatalf("bad=%v deferred=%v calls=%v", bad, later, *calls)
 	}
 }

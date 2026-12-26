@@ -1,21 +1,16 @@
 package manage
 
 import (
-	"slices"
+	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/manage/backup"
 	"testing"
-	"time"
 )
 
 func TestUpdateHealthCheckOnlyCapturedServices(t *testing.T) {
-	var checked []string
-	bad := unhealthyBackpackServices([]string{"deferred.service"}, []string{"good.service", "bad.service", "deferred.service"}, func(service string, _ time.Duration) bool {
-		checked = append(checked, service)
-		return service == "good.service"
-	})
-	if !slices.Equal(checked, []string{"good.service", "bad.service"}) || !slices.Equal(bad, []string{"bad.service"}) {
-		t.Fatalf("checked %v, bad %v", checked, bad)
-	}
-	if bad := unhealthyBackpackServices(nil, []string{}, func(string, time.Duration) bool { t.Fatal("checked a stopped service"); return false }); len(bad) != 0 {
-		t.Fatalf("unexpected failures: %v", bad)
+	for _, active := range [][]string{{}, {"deferred.service"}} {
+		meta := backup.SnapshotMeta{ActiveBackpackServices: active, ActiveCamouflage: []string{}}
+		if bad := meta.HealthFailures([]string{app.MonitorService, app.WebUIService, "deferred.service"}, nil); len(bad) != 0 {
+			t.Fatalf("unexpected checks: %v", bad)
+		}
 	}
 }

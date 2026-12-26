@@ -21,6 +21,7 @@ const (
 // YamuxSession wraps the HashiCorp Yamux multiplexer with our Chaos Balancing metadata.
 type YamuxSession struct {
 	pendingOpens atomic.Int32
+	quality      tcpQuality // guarded by NodePool.mu
 	session      *yamux.Session
 	state        int32 // Atomic state: Active vs Draining
 
@@ -85,6 +86,9 @@ func NewYamuxSession(ys *yamux.Session, baseLimit, jitter int, mimicType string,
 		id:            pipeNumbers.Add(1),
 	}
 	s.quietSince = s.bornAt
+	if tcp, ok := tcpSockets.LoadAndDelete(ys); ok {
+		s.quality.read = tcp.(sampleReader)
+	}
 	if w, ok := wires.LoadAndDelete(ys); ok {
 		s.wire = w.(*WireConn)
 	}

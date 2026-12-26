@@ -12,6 +12,7 @@ import (
 
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/config"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/mimic"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/pool"
 	"github.com/hashicorp/yamux"
 )
 
@@ -21,7 +22,7 @@ func hubYamuxConfig() *yamux.Config {
 	c.EnableKeepAlive = false        // we run a custom randomized heartbeat
 	c.MaxStreamWindowSize = 16 << 20 // 16MB: headroom for 200-300 Mbps at high RTT
 	c.StreamCloseTimeout = 3 * time.Minute
-	c.ConnectionWriteTimeout = 8 * time.Second
+	c.ConnectionWriteTimeout = 45 * time.Second
 	c.StreamOpenTimeout = 8 * time.Second
 	return c
 }
@@ -47,9 +48,9 @@ func clientMimicFor(ep config.Endpoint, token string) mimic.ClientMimic {
 // DialEndpoint dials one endpoint: TCP connect, mimic handshake, Yamux client.
 // Shared by the pool dialer and the speedtest CLI.
 func DialEndpoint(ep config.Endpoint, token string, cfg *yamux.Config) (*yamux.Session, error) {
-	return dialEndpointContext(context.Background(), ep, token, cfg)
+	return dialEndpointContext(context.Background(), ep, token, cfg, nil)
 }
-func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, cfg *yamux.Config) (*yamux.Session, error) {
+func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, cfg *yamux.Config, sockets *sync.Map) (*yamux.Session, error) {
 	dialer := net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
 	var conn net.Conn
 	var err error
@@ -82,6 +83,9 @@ func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, 
 	if err := ctx.Err(); err != nil {
 		session.Close()
 		return nil, err
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok && sockets != nil && ep.SSHRelay == nil {
+		sockets.Store(session, tcp)
 	}
 	return session, nil
 }
@@ -272,8 +276,9 @@ func (d *endpointDialer) recordFailure(target string) {
 // the mimic handshake wins; failures cool the port down so it is skipped next time.
 func (d *endpointDialer) dial() (*yamux.Session, string, error) {
 	order := d.attemptOrder()
+	var sockets sync.Map // Only the winning direct connection reaches the pool.
 	session, ep, err := raceEndpointAttempts(context.Background(), order, 1200*time.Millisecond, func(ctx context.Context, ep config.Endpoint) (*yamux.Session, error) {
-		session, err := dialEndpointContext(ctx, ep, d.node.AuthToken, d.cfg)
+		session, err := dialEndpointContext(ctx, ep, d.node.AuthToken, d.cfg, &sockets)
 		if err != nil && ctx.Err() == nil {
 			d.recordFailure(ep.Target)
 			slog.Warn("pipe dial failed", "node", d.node.Alias, "mimic", ep.Mimic, "target", ep.Target, "err", err)
@@ -284,6 +289,9 @@ func (d *endpointDialer) dial() (*yamux.Session, string, error) {
 		return nil, "", err
 	}
 	slog.Info("pipe established", "node", d.node.Alias, "mimic", ep.Mimic, "target", ep.Target)
+	if tcp, ok := sockets.Load(session); ok {
+		pool.TrackTCP(session, tcp.(*net.TCPConn))
+	}
 	go d.monitorSession(session, ep)
 	return session, ep.Mimic, nil
 }

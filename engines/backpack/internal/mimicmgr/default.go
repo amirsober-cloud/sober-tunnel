@@ -2,6 +2,7 @@ package mimicmgr
 
 import (
 	"context"
+	"fmt"
 	"github.com/backpack/backpack/internal/app"
 	"os"
 	"path/filepath"
@@ -42,6 +43,35 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	}
 	_, err := m.command(ctx, "systemctl", "daemon-reload")
 	return err
+}
+
+// ActiveNames returns a non-nil empty slice when every instance is stopped.
+func (m *Manager) ActiveNames(ctx context.Context) ([]string, error) {
+	names := []string{}
+	for _, name := range m.Names() {
+		out, err := m.command(ctx, "systemctl", "is-active", m.unit(name))
+		switch strings.TrimSpace(string(out)) {
+		case "active", "reloading":
+			names = append(names, name)
+		case "inactive", "failed", "unknown", "deactivating", "activating", "maintenance":
+		default:
+			if err != nil {
+				return nil, fmt.Errorf("read state of %s: %w", m.unit(name), err)
+			}
+		}
+	}
+	return names, nil
+}
+
+// RestartCaptured uses the pre-update list even when a failed start
+// has already changed the state reported by systemd.
+func (m *Manager) RestartCaptured(ctx context.Context, names []string) (failed []string) {
+	for _, name := range names {
+		if err := m.Action(ctx, name, "restart"); err != nil {
+			failed = append(failed, fmt.Sprintf("%s restart: %v", m.unit(name), err))
+		}
+	}
+	return failed
 }
 
 // RestartActive preserves the operator's choice to leave an instance stopped.

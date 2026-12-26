@@ -244,11 +244,11 @@ func ApplyLocalUpdate(u LocalUpdate, logf func(string)) error {
 	MigrateAfterUpdate(logf)
 
 	logf("Restarting services...")
-	ok, failed, later := RestartForNewBinary(logf, snap.Meta.ActiveBackpackServices)
-	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
+	ok, failed, later := RestartForNewBinary(logf, snap.Meta.ActiveBackpackServices, snap.Meta.ActiveCamouflage)
+	logf(fmt.Sprintf("Restarted %d tunnels (%d service failures).", ok, len(failed)))
 
 	logf("Checking health...")
-	if bad := unhealthyAfterUpdate(later, snap.Meta.ActiveBackpackServices); len(bad) > 0 {
+	if bad := snap.Meta.HealthFailures(later, failed); len(bad) > 0 {
 		logf("Health check FAILED for: " + strings.Join(bad, ", "))
 		logf("Rolling back to the previous version...")
 		if rerr := backup.RestoreSnapshot(snap, logf); rerr != nil {

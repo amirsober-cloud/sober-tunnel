@@ -26,6 +26,25 @@ type Check struct {
 // Preflight checks availability without modifying SSH, firewall or routing.
 // A successful bind check is a snapshot; the service still owns final binding.
 func (m *Manager) Preflight(ctx context.Context, name string) ([]Check, error) {
+	return m.preflight(ctx, name, false)
+}
+
+// LocalReady checks only local resources. DNS and the remote peer may
+// be unavailable during a coordinated upgrade.
+func (m *Manager) LocalReady(ctx context.Context, name string) error {
+	checks, err := m.preflight(ctx, name, true)
+	if err != nil {
+		return err
+	}
+	for _, check := range checks {
+		if !check.OK {
+			return fmt.Errorf("%s: %s", check.Name, check.Detail)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) preflight(ctx context.Context, name string, localOnly bool) ([]Check, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	if err := CheckName(name); err != nil {
@@ -38,6 +57,9 @@ func (m *Manager) Preflight(ctx context.Context, name string) ([]Check, error) {
 	checks := []Check{{Name: "Configuration", OK: true, Detail: "Native configuration validation passed"}}
 	active, _ := m.command(ctx, "systemctl", "is-active", m.unit(name))
 	running := strings.TrimSpace(string(active)) == "active"
+	if localOnly && !running {
+		return nil, fmt.Errorf("service inactive")
+	}
 	checks = append(checks, Check{Name: "Native tools", OK: fileExists(m.nativeBinary()), Detail: m.nativeBinary()})
 	listen := func(label, host string, port int) {
 		addr := net.JoinHostPort(host, strconv.Itoa(port))
@@ -75,7 +97,7 @@ func (m *Manager) Preflight(ctx context.Context, name string) ([]Check, error) {
 		if cfg.HTTPDecoyPort > 0 {
 			listen("HTTP decoy", "0.0.0.0", cfg.HTTPDecoyPort)
 		}
-		if cfg.Domain != "" {
+		if !localOnly && cfg.Domain != "" {
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 			ips, e := net.DefaultResolver.LookupHost(ctx, cfg.Domain)

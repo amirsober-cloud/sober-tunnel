@@ -91,14 +91,14 @@ func TestRollbackRestartsTheMonitor(t *testing.T) {
 // a new version whose monitor crashes on startup is scored healthy and kept,
 // and the machine silently loses its watchdog and alerts.
 func TestUpdateHealthCheckCoversTheMonitor(t *testing.T) {
-	src, err := os.ReadFile("../update.go")
+	src, err := os.ReadFile("../backup/updatehealth.go")
 	if err != nil {
-		t.Fatalf("cannot read update.go: %v", err)
+		t.Fatalf("cannot read updatehealth.go: %v", err)
 	}
 	body := string(src)
-	i := strings.Index(body, "func unhealthyAfterUpdate")
+	i := strings.Index(body, "func (meta SnapshotMeta) HealthFailures")
 	if i < 0 {
-		t.Fatal("unhealthyAfterUpdate not found — this test needs updating")
+		t.Fatal("HealthFailures not found — this test needs updating")
 	}
 	if !strings.Contains(body[i:], "MonitorService") {
 		t.Error("the post-update health check ignores the monitor service")

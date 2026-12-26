@@ -28,7 +28,8 @@ type SnapshotMeta struct {
 	Reason  string   `json:"reason"`  // e.g. "pre-update"
 	Tunnels []string `json:"tunnels"` // tunnel names captured
 	// nil means a snapshot created before active-service state was recorded;
-	// an empty non-nil slice means no BackPack service was active.
+	// an empty non-nil slice means no instance of that engine was active.
+	ActiveCamouflage       []string `json:"active_camouflage"`
 	ActiveBackpackServices []string `json:"active_backpack_services"`
 }
 
@@ -46,6 +47,10 @@ func Root() string { return app.InstallDir + "/snapshots" }
 // timestamped folder so a failed update or a bad config change can be undone.
 func TakeSnapshot(reason string) (Snapshot, error) {
 	activeBackpack := core.ActiveBackpackServices()
+	activeCamouflage, err := mimicmgr.Default.ActiveNames(context.Background())
+	if err != nil {
+		return Snapshot{}, err
+	}
 	stamp := time.Now().Format("20060102-150405")
 	dir := filepath.Join(Root(), reason+"-"+stamp)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -83,6 +88,7 @@ func TakeSnapshot(reason string) (Snapshot, error) {
 		Reason:                 reason,
 		Tunnels:                names,
 		ActiveBackpackServices: activeBackpack,
+		ActiveCamouflage:       activeCamouflage,
 	}
 	data, _ := json.MarshalIndent(meta, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), data, 0600); err != nil {
@@ -142,11 +148,8 @@ func RestoreSnapshot(s Snapshot, logf func(string)) error {
 		return fmt.Errorf("snapshot not found or incomplete: %s", s.Dir)
 	}
 
-	activeBackpack := s.Meta.ActiveBackpackServices
-	if activeBackpack == nil {
-		// Legacy snapshots do not record state: preserve the services running
-		// now rather than guessing that every discovered tunnel should start.
-		activeBackpack = core.ActiveBackpackServices()
+	if err := s.Meta.fillLegacyActiveSets(core.ActiveBackpackServices, mimicmgr.Default.ActiveNames); err != nil {
+		return err
 	}
 
 	// 1) Binary.
@@ -177,19 +180,28 @@ func RestoreSnapshot(s Snapshot, logf func(string)) error {
 	}
 
 	// 3) Re-register units and restart the intended active set.
+	var restoreErrors []string
 	if err := mimicmgr.Default.Reconcile(context.Background()); err != nil {
-		return fmt.Errorf("restoring camouflage units: %w", err)
+		restoreErrors = append(restoreErrors, fmt.Sprintf("restoring camouflage units: %v", err))
 	}
 	logf("Restarting services...")
 	for _, t := range core.List() {
-		_ = core.WriteUnit(t.Name)
+		if err := core.WriteUnit(t.Name); err != nil {
+			restoreErrors = append(restoreErrors, fmt.Sprintf("restore unit %s: %v", t.Name, err))
+		}
 	}
-	_ = core.DaemonReload()
+	if err := core.DaemonReload(); err != nil {
+		restoreErrors = append(restoreErrors, fmt.Sprintf("daemon-reload: %v", err))
+	}
 	// The same order as the update itself, for the same reason: a rollback
 	// started from the panel runs inside the panel's unit. See
 	// core/restartorder.go.
-	ok, failed, later := core.RestartForNewBinary(logf, activeBackpack)
-	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
+	ok, failed, later := core.RestartForNewBinary(logf, s.Meta.ActiveBackpackServices, s.Meta.ActiveCamouflage)
+	logf(fmt.Sprintf("Restarted %d tunnels (%d service failures).", ok, len(failed)))
+
+	if bad := s.Meta.HealthFailures(later, append(restoreErrors, failed...)); len(bad) > 0 {
+		return fmt.Errorf("restored version %s failed local health checks: %s", s.Meta.Version, strings.Join(bad, ", "))
+	}
 	if len(later) > 0 {
 		logf(strings.Join(later, ", ") + " restarts next — this connection drops for a moment.")
 	}
@@ -245,4 +257,18 @@ func copyTree(src, dst string) error {
 		}
 		return copyFile(path, target, fi.Mode().Perm())
 	})
+}
+
+// Older snapshots may have recorded just one engine. Only recover
+// missing lists from the live system, before restoring any files.
+func (meta *SnapshotMeta) fillLegacyActiveSets(backpack func() []string, camouflage func(context.Context) ([]string, error)) error {
+	if meta.ActiveBackpackServices == nil {
+		meta.ActiveBackpackServices = backpack()
+	}
+	if meta.ActiveCamouflage == nil {
+		var err error
+		meta.ActiveCamouflage, err = camouflage(context.Background())
+		return err
+	}
+	return nil
 }

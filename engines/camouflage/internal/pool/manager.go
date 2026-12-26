@@ -84,7 +84,8 @@ type NodePool struct {
 	dialing        atomic.Int32 // dials in flight
 	lost           func()       // adaptive mode: a pipe stopped answering
 	watch          *stallLog    // adaptive TCP pool: logs streams that stand still (stall.go)
-	evaluated      time.Time    // the last health check; only that check touches it
+	replacement    replacementPolicy
+	evaluated      time.Time // the last health check; only that check touches it
 }
 
 // UDP sub-pool sizing. UDP rides a SEPARATE set of (still SSH-masked TCP)
@@ -424,12 +425,9 @@ func (np *NodePool) evaluateHealthAndScale() {
 				}
 			}
 		} else if s.IsDraining() {
-			// Close a draining pipe only when it is safe: empty, idle-past-grace, or at
-			// the hard ceiling. An active transfer keeps flowing on its pipe until it
-			// finishes — we never cut a live download/call to satisfy retirement.
 			streams := s.ActiveStreams()
 			drainedFor := s.DrainingFor()
-			if shouldCloseDraining(streams, drainedFor, drainIdle) {
+			if s.IsClosed() || (!s.protectedDrain() && shouldCloseDraining(streams, drainedFor, drainIdle)) {
 				s.Close()
 				slog.Info("draining complete: connection closed", "node", np.Alias, "pool", np.label,
 					"streams", streams, "drained_for", drainedFor.Round(time.Second))
@@ -441,6 +439,7 @@ func (np *NodePool) evaluateHealthAndScale() {
 	}
 
 	np.sessions = retainedSessions
+	np.checkTCPQuality(now)
 	np.currentMbps.Store(math.Float64bits(totalPoolMbps))
 	np.mu.Unlock()
 
@@ -492,7 +491,7 @@ func (np *NodePool) evictOldestDrainingLocked() bool {
 	var bestQuiet, oldest time.Duration
 	now := time.Now()
 	for i, s := range np.sessions {
-		if !s.IsDraining() {
+		if !s.IsDraining() || s.protectedDrain() {
 			continue
 		}
 		empty, quiet, d := s.ActiveStreams() == 0, s.quietFor(now), s.DrainingFor()
@@ -557,7 +556,8 @@ func (np *NodePool) gatedDial() {
 
 // dialOne dials one physical connection and admits it to the pool. It reports whether
 // the dial reached the server, whether or not the pool kept the pipe.
-func (np *NodePool) dialOne() bool {
+func (np *NodePool) dialOne() bool { return np.dialFor(nil) }
+func (np *NodePool) dialFor(old *YamuxSession) bool {
 	if np.stopped() {
 		return true // not a failure: no backoff for the other sub-pool
 	}
@@ -567,6 +567,10 @@ func (np *NodePool) dialOne() bool {
 		// Initialize with our customized Chaos Wrapper (Token Bucket + protocol-aware
 		// retirement budget are rolled inside).
 		wrappedSession := NewYamuxSession(rawYamuxSession, np.baseLimitMbps, np.jitterMbps, mimicType, np.lifecycle)
+		if old != nil && !wrappedSession.quality.confirmed() {
+			wrappedSession.Close()
+			return true
+		}
 		wrappedSession.watched = np.watch // before any stream can open on it
 
 		np.mu.Lock()
@@ -579,7 +583,9 @@ func (np *NodePool) dialOne() bool {
 		switch {
 		case np.stopped():
 			wrappedSession.Close()
-		case np.activeCountLocked() >= np.maxConnections:
+		case old != nil && !np.swapReady(old, wrappedSession):
+			wrappedSession.Close()
+		case old == nil && np.activeCountLocked() >= np.maxConnections:
 			wrappedSession.Close() // enough active pipes already
 		case len(np.sessions) >= maxTotalFactor*np.maxConnections && !np.evictOldestDrainingLocked():
 			wrappedSession.Close() // at the cap with nothing to evict (fail-safe; can't happen while active < max)

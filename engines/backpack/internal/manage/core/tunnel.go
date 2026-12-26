@@ -236,15 +236,13 @@ func activeBackpackServices(tunnels []Tunnel, isActive func(string) bool) []stri
 
 // restartBackpackServices restarts the operator's captured active set only.
 // RestartAll remains the explicit, separate command that starts/restarts all.
-func restartBackpackServices(services []string) (ok, failed int) {
+func restartBackpackServices(services []string) (failed []string) {
 	for _, service := range services {
 		if err := RestartService(service); err != nil {
-			failed++
-		} else {
-			ok++
+			failed = append(failed, fmt.Sprintf("%s restart: %v", service, err))
 		}
 	}
-	return ok, failed
+	return failed
 }
 
 // Find returns one tunnel by name.

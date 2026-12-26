@@ -357,12 +357,7 @@ func handleIncomingConnectionScoped(conn net.Conn, m mimic.ServerMimic, label st
 	}
 
 	// 2. Elevate the authenticated, decrypted connection to a Yamux server.
-	yamuxCfg := yamux.DefaultConfig()
-	yamuxCfg.EnableKeepAlive = false // Hub handles custom randomized keep-alives
-	yamuxCfg.MaxStreamWindowSize = 4 * 1024 * 1024
-	yamuxCfg.StreamCloseTimeout = 3 * time.Minute
-
-	session, err := yamux.Server(secureConn, yamuxCfg)
+	session, err := yamux.Server(secureConn, serverYamuxConfig())
 	if err != nil {
 		secureConn.Close()
 		return
@@ -372,6 +367,15 @@ func handleIncomingConnectionScoped(conn net.Conn, m mimic.ServerMimic, label st
 
 	// 3. Accept logical streams from the Hub and route them to the open internet
 	go handleYamuxSessionScoped(session, registry)
+}
+
+func serverYamuxConfig() *yamux.Config {
+	yamuxCfg := yamux.DefaultConfig()
+	yamuxCfg.EnableKeepAlive = false // Hub handles custom randomized keep-alives
+	yamuxCfg.MaxStreamWindowSize = 4 * 1024 * 1024
+	yamuxCfg.StreamCloseTimeout = 3 * time.Minute
+	yamuxCfg.ConnectionWriteTimeout = 45 * time.Second
+	return yamuxCfg
 }
 
 // handleYamuxSession accepts individual user streams multiplexed over the single physical link.

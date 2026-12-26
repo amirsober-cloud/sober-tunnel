@@ -63,24 +63,24 @@ func OwnUnit() string {
 // Camouflage tunnels, then the monitor and the panel, and
 // returns the units it deliberately left for RestartLater because the caller
 // runs inside them.
-func RestartForNewBinary(logf func(string), activeBackpack []string) (ok, failed int, later []string) {
+func RestartForNewBinary(logf func(string), activeBackpack, activeCamouflage []string) (ok int, failed, later []string) {
 	if logf == nil {
 		logf = func(string) {}
 	}
-	ok, failed = mimicmgr.Default.RestartActive(context.Background())
-	backpackOK, backpackFailed := restartBackpackServices(activeBackpack)
-	ok += backpackOK
-	failed += backpackFailed
+	failed = mimicmgr.Default.RestartCaptured(context.Background(), activeCamouflage)
+	failed = append(failed, restartBackpackServices(activeBackpack)...)
+	ok = len(activeBackpack) + len(activeCamouflage) - len(failed)
 
 	own := OwnUnit()
 	if own == app.MonitorService {
 		// Still bring the unit file up to date; only the restart waits.
 		if err := updateMonitorUnit(); err != nil {
-			logf("Warning: the monitor's unit could not be updated: " + err.Error())
+			failed = append(failed, "monitor unit update: "+err.Error())
 		}
 		later = append(later, app.MonitorService)
 	} else if err := restartMonitor(); err != nil {
-		logf("Warning: monitor service could not start: " + err.Error())
+		failed = append(failed, "monitor service could not start: "+err.Error())
+		logf("Warning: " + failed[len(failed)-1])
 	}
 
 	if own == app.WebUIService {
@@ -89,7 +89,8 @@ func RestartForNewBinary(logf func(string), activeBackpack []string) (ok, failed
 		// The panel is optional; a machine without its unit has nothing to
 		// restart, and saying it failed would be a false alarm on every update.
 		if err := RestartService(app.WebUIService); err != nil {
-			logf("Warning: web panel could not restart: " + err.Error())
+			failed = append(failed, "web panel could not restart: "+err.Error())
+			logf("Warning: " + failed[len(failed)-1])
 		}
 	}
 	deferred.add(later)

@@ -160,6 +160,9 @@ func (np *NodePool) pick(skip []*YamuxSession) *YamuxSession {
 		// An open stream may be an idle one of a browser, so traffic weighs more; the
 		// count still spreads a burst of new streams.
 		score := s.getLoad() + 0.2*float64(s.ActiveStreams())
+		if np.label == "tcp" && s.quality.weak {
+			score += 1e5
+		}
 		if np.label == "udp" && s.udpPressureUntil.Load() > now.UnixNano() {
 			// A blocked pipe can look idle by throughput alone. Prefer a
 			// responsive alternative, but never exclude the last usable pipe.

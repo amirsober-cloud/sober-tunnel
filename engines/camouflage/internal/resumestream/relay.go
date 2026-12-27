@@ -4,6 +4,8 @@ import (
 	"io"
 	"net"
 	"time"
+
+	"github.com/hashicorp/yamux"
 )
 
 // Relay preserves TCP half-close: finishing a request must not discard its reply.
@@ -12,21 +14,35 @@ func Relay(a, b net.Conn) {
 	copyHalf := func(dst, src net.Conn) {
 		_, err := io.Copy(dst, src)
 		if err == nil {
-			if half, ok := dst.(interface{ CloseWrite() error }); ok {
-				err = half.CloseWrite()
+			switch c := dst.(type) {
+			case interface{ CloseWrite() error }:
+				err = c.CloseWrite()
+			case *yamux.Stream:
+				// Yamux v0.1.2 Close sends FIN and leaves the read half
+				// available until the peer also closes.
+				err = c.Close()
+			default:
+				err = io.ErrClosedPipe
 			}
 		}
 		done <- err
 	}
 	go copyHalf(a, b)
 	go copyHalf(b, a)
-	if err := <-done; err != nil {
+	abort := func() {
+		// For a native Yamux stream Close is directional. Expire pending
+		// I/O too so a failed direction cannot leave the other copy waiting.
+		now := time.Now()
+		_ = a.SetDeadline(now)
+		_ = b.SetDeadline(now)
 		a.Close()
 		b.Close()
 	}
 	if err := <-done; err != nil {
-		a.Close()
-		b.Close()
+		abort()
+	}
+	if err := <-done; err != nil {
+		abort()
 	}
 	for _, conn := range []net.Conn{a, b} {
 		if c, ok := conn.(*Conn); ok {

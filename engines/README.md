@@ -40,3 +40,20 @@ explicit Plain mappings. The Plain WSMux/WSSMux data dialer also reuses
 Sober's existing HTTP upgrade boundary reader, preserving coalesced mux
 bytes without relying on Gorilla's private internals. Wire defaults,
 Camouflage, and the original upstream licenses remain unchanged.
+
+A third set of BackPack v2.2.0 fixes from the same pinned upstream source
+preserves directional EOF through TCP relays, smux and WebSocket relays
+(including connection limits), keeps existing mux version settings when
+editing presets or applying legacy setup links, and corrects repeated panel
+event listeners and false healthy-DNS diagnostics. Mixed-version tests cover
+the combined distribution's supported transports; the supported carrier and
+encryption matrix and the distribution's preset tuning are unchanged.
+Connection-state changes also wake the existing metrics collector, rather
+than leaving its on-disk snapshot stale for a full interval. The locally
+implemented native traffic accounting is retained.
+
+The Camouflage integration additionally pins each localhost SOCKS UDP
+association to its first valid sender, drops overlarge SOCKS UDP replies
+without closing that association, and refuses unadvertised authentication
+methods. Ordinary TCP relays now propagate the existing Yamux FIN in both
+directions without discarding a response or changing the wire protocol.

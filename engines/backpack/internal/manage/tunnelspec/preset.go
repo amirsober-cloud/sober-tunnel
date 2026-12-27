@@ -246,6 +246,28 @@ func ApplyPreset(s *Spec, preset string) {
 	ApplyKCPPreset(s, preset)
 }
 
+// PlainMux identifies the reverse mux transports whose configured wire version
+// must not be silently changed during a preset edit.
+func PlainMux(transport string) bool {
+	switch transport {
+	case "tcpmux", "wsmux", "wssmux":
+		return true
+	default:
+		return false
+	}
+}
+
+// ReapplyPreset preserves the existing mux setting on these carriers. Zero
+// must remain zero: the combined distribution negotiates on unencrypted
+// tcpmux, while encrypted tcpmux and websocket mux resolve zero to v1.
+func ReapplyPreset(s *Spec, preset string) {
+	version := s.MuxVersion
+	ApplyPreset(s, preset)
+	if PlainMux(s.Transport) {
+		s.MuxVersion = version
+	}
+}
+
 // ApplyKCPPreset fills the KCP-only knobs. They are written to the config only
 // for the KCP transport, but filling them unconditionally keeps a later
 // transport change (tcp -> kcp) from landing on zero values.

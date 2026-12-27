@@ -398,7 +398,7 @@ func ChangePreset(name, preset string) error {
 		return fmt.Errorf("the %s preset applies to the udp+kcp+fec transport only, not %q",
 			presetLabel(preset), s.Transport)
 	}
-	ApplyPreset(&s, preset)
+	ReapplyPreset(&s, preset)
 	return applySpec(s)
 }
 

@@ -127,6 +127,18 @@ func (m *monitoredStream) Close() error {
 	return m.Conn.Close()
 }
 
+// CloseWrite sends the native Yamux FIN without cancelling the limiter for
+// the still-active read half. Close remains the full relay cancellation path.
+func (m *monitoredStream) CloseWrite() error {
+	if stream, ok := m.Conn.(*yamux.Stream); ok {
+		return stream.Close()
+	}
+	if stream, ok := m.Conn.(interface{ CloseWrite() error }); ok {
+		return stream.CloseWrite()
+	}
+	return io.ErrClosedPipe
+}
+
 func (m *monitoredStream) Read(b []byte) (int, error) {
 	var began int64
 	if m.parent.watched != nil {

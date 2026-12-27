@@ -441,7 +441,11 @@ func reverseClientFromLink(link ShareLink, host string) TunnelSpec {
 	if link.PeerAuth {
 		s.PeerAuth = network.PeerAuthRequired
 	}
-	if link.MuxVer > 0 {
+	if PlainMux(link.Tr) {
+		// Keep a missing version as auto, instead of replacing it with a
+		// preset's v2. Each transport then applies its own runtime default.
+		s.MuxVersion = link.MuxVer
+	} else if link.MuxVer > 0 {
 		s.MuxVersion = link.MuxVer
 	}
 	if link.Tr == "kcp" || (link.Tr == "xdi" && link.FECData > 0) {

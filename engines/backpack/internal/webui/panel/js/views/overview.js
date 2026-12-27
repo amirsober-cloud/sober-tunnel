@@ -19,7 +19,7 @@ import { periodRows, chartTotals } from '../lib/usage.js';
  *   nothing decorates, and prefers-reduced-motion turns all of it off.
  */
 
-import { $, esc } from '../lib/dom.js';
+import { $, esc, delegate } from '../lib/dom.js';
 import { brand } from '../brand.js';
 import { svg } from '../lib/icons.js';
 import { isUp, isOffline } from '../lib/tstate.js';
@@ -366,7 +366,7 @@ export function overview(ctx) {
   /* One listener for the page, bound once. Binding them after each paint is
      what made a click open four screens: the old paint added a fresh listener
      to every button it had just made, and nothing removed the last set. */
-  view.addEventListener('click', ev => {
+  const offClick = delegate(view, 'click', '[data-to]', ev => {
     const b = ev.target.closest('[data-to]');
     if (b && view.contains(b)) go(b.dataset.to);
   });
@@ -455,7 +455,7 @@ export function overview(ctx) {
   };
 
   const unsub = store.subscribe(paint);
-  ctx.setTeardown(unsub);
+  ctx.setTeardown(() => { offClick(); unsub(); });
 
   /* The fleet is not in the store — nothing else polls it — so it is read once.
      A panel with the feature off answers instantly with an empty list. */

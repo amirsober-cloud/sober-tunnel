@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	udpBufSize    = 64 * 1024 // max datagram we read from the local SOCKS client
-	udpQueueDepth = 256       // bounded outbound queue; drop when full (UDP tolerates loss)
+	udpBufSize      = 64 * 1024 // max datagram we read from the local SOCKS client
+	udpQueueDepth   = 256       // bounded outbound queue; drop when full (UDP tolerates loss)
+	maxUDPv4Payload = 65507     // IPv4 UDP socket payload, excluding IP and UDP headers
 )
 
 // handleUDPAssociate implements SOCKS5 UDP ASSOCIATE. It opens a localhost relay
@@ -96,10 +97,19 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 			if err != nil {
 				return
 			}
-			clientAddr.Store(src)
 			addr, off, err := tunproto.ParseSocksUDPHeader(buf[:n])
 			if err != nil {
 				continue // malformed or fragmented -> drop
+			}
+			// The first valid sender owns this association until its control
+			// connection closes. Other local sockets must not inject traffic or
+			// redirect replies to themselves.
+			if known := clientAddr.Load(); known != nil {
+				if known.AddrPort() != src.AddrPort() {
+					continue
+				}
+			} else {
+				clientAddr.Store(src)
 			}
 			if reporter != nil {
 				depth := len(sendCh)
@@ -132,7 +142,13 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 			if ca == nil {
 				continue // haven't seen the client's source address yet
 			}
-			if _, err := relay.WriteToUDP(tunproto.BuildSocksUDPHeader(addr, payload), ca); err != nil {
+			packet := tunproto.BuildSocksUDPHeader(addr, payload)
+			// A datagram received at the egress may not fit when its SOCKS
+			// address header is added. Drop just that datagram, not the relay.
+			if len(packet) > maxUDPv4Payload {
+				continue
+			}
+			if _, err := relay.WriteToUDP(packet, ca); err != nil {
 				return
 			}
 		}

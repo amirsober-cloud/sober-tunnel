@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -44,6 +45,12 @@ func readSocksRequest(conn net.Conn) (cmd byte, dst string, err error) {
 	methods := make([]byte, int(greeting[1]))
 	if _, err = io.ReadFull(conn, methods); err != nil {
 		return 0, "", errors.New("failed to read SOCKS5 auth methods")
+	}
+	// A client must offer the no-authentication method this local listener
+	// supports. Never select an unadvertised method.
+	if !slices.Contains(methods, byte(0x00)) {
+		_, _ = conn.Write([]byte{socksVersion5, 0xff})
+		return 0, "", errors.New("no supported SOCKS5 auth method")
 	}
 	// Reply: No-Authentication (0x00).
 	if _, err = conn.Write([]byte{socksVersion5, 0x00}); err != nil {

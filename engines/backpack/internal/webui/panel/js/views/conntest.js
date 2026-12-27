@@ -12,7 +12,7 @@ import { fastest } from '../lib/review.js';
  * CLI: main menu → 0 Connection Test → Iran.
  */
 
-import { $, esc, copyText, flashCopied } from '../lib/dom.js';
+import { $, esc, copyText, flashCopied, delegate } from '../lib/dom.js';
 import * as api from '../api.js';
 import { toast, oops } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
@@ -541,7 +541,7 @@ export function connTestView(ctx) {
       ACTIVE.includes(last?.state) ? 2000 : 8000);
   };
 
-  view.addEventListener('click', async ev => {
+  const offClick = delegate(view, 'click', 'button', async ev => {
     const b = ev.target.closest('button');
     if (!b || !view.contains(b)) return;
     if (b.dataset.route !== undefined) { selectedPath = Number(b.dataset.route); paint(last); return; }
@@ -603,7 +603,7 @@ export function connTestView(ctx) {
 
   /* A ticked transport joins the test's limit; the repaint on the next poll
      reads it back from `chosen`, so ticking one is never lost to it. */
-  view.addEventListener('change', e => {
+  const offChange = delegate(view, 'change', 'input[data-t]', e => {
     const box = e.target.closest?.('input[data-t]');
     if (!box) return;
     if (box.checked) chosen.add(box.dataset.t); else chosen.delete(box.dataset.t);
@@ -614,5 +614,5 @@ export function connTestView(ctx) {
 
   loadHistory();
   load().then(schedule);
-  ctx.setTeardown(() => { alive = false; clearTimeout(timer); clearInterval(tick); });
+  ctx.setTeardown(() => { offClick(); offChange(); alive = false; clearTimeout(timer); clearInterval(tick); });
 }

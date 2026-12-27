@@ -2,7 +2,6 @@ package ingress
 
 import (
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"time"
@@ -189,19 +188,5 @@ func handleTCPConnect(localConn net.Conn, targetDest, nodeAlias string, hubManag
 		return
 	}
 
-	if _, ok := stream.(*resumestream.Conn); ok {
-		resumestream.Relay(localConn, stream)
-		return
-	}
-	// Full-duplex pipe between the local X-UI connection and the Yamux stream.
-	errChan := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(stream, localConn)
-		errChan <- err
-	}()
-	go func() {
-		_, err := io.Copy(localConn, stream)
-		errChan <- err
-	}()
-	<-errChan
+	resumestream.Relay(localConn, stream)
 }

@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.5.6"]
+    tags: ["v0.5.7"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.5.6
+        default: v0.5.7
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "BackPack bounds KCP pacing after extreme RTT stalls, confirms idle L3 rekeys, preserves coalesced WebSocket upgrade bytes and accepts boundary forwarding ports. TCP relays preserve directional EOF and final response bytes, existing mux versions survive preset edits and legacy setup links, connection state is written promptly, DNS failures are reported correctly, and panel event handlers no longer accumulate. Camouflage pins localhost UDP associations to their first valid sender, drops oversized SOCKS replies without closing the association, refuses unadvertised authentication methods, and preserves native Yamux directional FIN. Native AWG and kernel tunnel edits recognize their existing config tables. The Camouflage traffic panel shows MB and MB/s with two theme-matched gradient series and clears stale readings. Includes regression tests and mixed-version checks; existing CPU baseline, supported carriers, preset tuning, and update recovery are retained."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Camouflage traffic on the Overview dashboard now uses the same MB and MB/s cards, shared gradient graph and theme as the per-instance view. Samples are collected only on new stats responses; stopped or unavailable cores clear stale rates. Includes regression tests; both tunnel engines and stored byte counters are unchanged."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

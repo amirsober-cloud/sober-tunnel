@@ -24,6 +24,7 @@ import { brand } from '../brand.js';
 import { svg } from '../lib/icons.js';
 import { isUp, isOffline } from '../lib/tstate.js';
 import { bytes } from '../lib/format.js';
+import { formatMB, readFleetTraffic, trafficChart } from '../lib/mimic-traffic.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { go } from '../router.js';
@@ -284,7 +285,7 @@ export function overview(ctx) {
   let fleet = null;
   let backup = null;
   const show = null; // This distribution does not display the upstream showcase.
-  let camPrevious=null, camSamples=[];
+  let camTraffic={previous:null,samples:[]};
   let counted = false;   // the total has had its one run
 
   /* The page is built once and then edited.
@@ -346,7 +347,16 @@ export function overview(ctx) {
       </div>
 
       <section class="tk" id="ovRoutes" hidden></section>
-      <section class="tk ov-cam-traffic" id="ovCamTraffic" hidden><a href="#/camouflage">Camouflage traffic →</a><p id="ovCamRate">Waiting for Camouflage traffic…</p><svg viewBox="0 0 600 120" role="img" aria-label="Camouflage sent and received bytes per second"><polyline id="ovCamTx" fill="none" stroke="#f59e0b" stroke-width="2"/><polyline id="ovCamRx" fill="none" stroke="#22c55e" stroke-width="2"/></svg><small>Orange: sent · Green: received</small></section>
+      <section class="tk ov-cam-traffic" id="ovCamTraffic" hidden>
+        <div class="ov-cam-head"><a href="#/camouflage">Camouflage traffic →</a><span id="ovCamRate" class="mimic-traffic-status">Waiting for Camouflage traffic…</span></div>
+        <div class="mimic-traffic-cards">
+          <div class="mimic-received"><span>↓ Received</span><strong id="ovCamRxRate">—</strong><small id="ovCamRxTotal">—</small></div>
+          <div class="mimic-sent"><span>↑ Sent</span><strong id="ovCamTxRate">—</strong><small id="ovCamTxTotal">—</small></div>
+        </div>
+        <div class="mimic-chart-caption"><span><i class="mimic-received-dot"></i>Received</span><span><i class="mimic-sent-dot"></i>Sent</span><span>MB/s</span></div>
+        <div id="ovCamChart"></div>
+        <small class="ov-cam-foot">Recent 2 minutes · 1 MB = 1,048,576 bytes</small>
+      </section>
 
       ${footer()}
     </div>`;
@@ -437,17 +447,16 @@ export function overview(ctx) {
     if (split[0]) split[0].style.setProperty('--w', `${((sent / both) * 100).toFixed(1)}%`);
     if (split[1]) split[1].style.setProperty('--w', `${((recv / both) * 100).toFixed(1)}%`);
 
-    const cam=s.camouflage||{}, now=Date.now();
+    const cam=s.camouflage||{};
     el('ovCamTraffic').hidden = !cam.total && !cam.sent && !cam.received;
-    if(camPrevious && now-camPrevious.at>=1000){
-      const dt=(now-camPrevious.at)/1000;
-      camSamples.push([Math.max(0,(cam.sent||0)-camPrevious.sent)/dt,Math.max(0,(cam.received||0)-camPrevious.received)/dt]);
-      if(camSamples.length>60)camSamples.shift();
+    camTraffic=readFleetTraffic(camTraffic,state.error?null:state.stats);
+    const rate=camTraffic.samples.at(-1);
+    el('ovCamRate').textContent=state.error?'Metrics unavailable':`${cam.running||0}/${cam.total||0} Camouflage cores running`;
+    for(const [id,key] of [['Rx','received'],['Tx','sent']]){
+      el('ovCam'+id+'Rate').textContent=rate?formatMB(rate[key])+' MB/s':cam.running?'—':'0.00 MB/s';
+      el('ovCam'+id+'Total').textContent=Number.isFinite(cam[key])?'Total: '+formatMB(cam[key])+' MB':'—';
     }
-    if(!camPrevious||now-camPrevious.at>=1000)camPrevious={at:now,sent:cam.sent||0,received:cam.received||0};
-    const rate=camSamples.at(-1)||[0,0], peak=Math.max(1,...camSamples.flat());
-    el('ovCamRate').textContent=`${bytes(rate[0])}/s sent · ${bytes(rate[1])}/s received · ${cam.running||0}/${cam.total||0} Camouflage cores running`;
-    for(const [id,index] of [['ovCamTx',0],['ovCamRx',1]])el(id).setAttribute('points',camSamples.map((v,i)=>`${i*600/59},${115-v[index]/peak*110}`).join(' '));
+    region('ovCamChart',JSON.stringify(camTraffic.samples),trafficChart(camTraffic.samples,'ov-cam'));
 
     const total = state.stats ? (Number(s.totalTrafficBytes) || 0) : null;
     countTo(el('ovTotal'), total, !counted && total > 0);

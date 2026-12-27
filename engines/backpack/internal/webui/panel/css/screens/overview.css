@@ -77,7 +77,11 @@
 .panel .tk-empty{font-size:11.5px;color:var(--dim);line-height:1.6;padding:14px 0 4px}
 .panel .tk-empty b{color:var(--tx2);font-weight:600}
 .panel .ov-cam-traffic{margin-top:14px}
-.panel .ov-cam-traffic svg{display:block;width:100%;height:120px}
+.panel .ov-cam-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+.panel .ov-cam-head a{font-weight:650;font-size:15px;color:var(--tx);text-decoration:none}
+.panel .ov-cam-head a:hover{color:var(--ac)}
+.panel .ov-cam-head .mimic-traffic-status{margin:0}
+.panel .ov-cam-foot{display:block;font-size:11px;color:var(--mu)}
 
 /* ---- the traffic pair ----------------------------------------------------
    One figure and its breakdown are one thought. They used to be a page apart,

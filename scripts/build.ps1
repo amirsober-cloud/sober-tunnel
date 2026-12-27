@@ -10,10 +10,10 @@ $oldOS = $env:GOOS; $oldArch = $env:GOARCH; $oldCGO = $env:CGO_ENABLED
 try {
     $env:GOOS = 'linux'; $env:GOARCH = $Architecture; $env:CGO_ENABLED = '1'
     New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot 'build') | Out-Null
-    Push-Location (Join-Path $repoRoot 'engines/backpack')
+    Push-Location (Join-Path $repoRoot 'engines/soberlinkpack')
     try {
         $link = '-s -w'
-        if ($ReleasePublicKey) { $link += " -X github.com/backpack/backpack/internal/app.ReleasePublicKey=$ReleasePublicKey" }
+        if ($ReleasePublicKey) { $link += " -X github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/app.ReleasePublicKey=$ReleasePublicKey" }
         $env:CGO_CFLAGS = "-I$env:LIBPCAP_PREFIX/include"
         $env:CGO_LDFLAGS = "-L$env:LIBPCAP_PREFIX/lib -lpcap"
         go build -tags netgo,osusergo -trimpath -ldflags ($link + ' -linkmode external -extldflags -static') -o (Join-Path $repoRoot 'build/sober-tunnel') .

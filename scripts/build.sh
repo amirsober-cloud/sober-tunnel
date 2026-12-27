@@ -9,9 +9,9 @@ if [[ -z "${RELEASE_PUBLIC_KEY:-}" && -f "$root/docs/release-public-key.txt" ]];
   RELEASE_PUBLIC_KEY="$(cat "$root/docs/release-public-key.txt")"
 fi
 if [[ -n "${RELEASE_PUBLIC_KEY:-}" ]]; then
-  flags+=" -X github.com/backpack/backpack/internal/app.ReleasePublicKey=$RELEASE_PUBLIC_KEY"
+  flags+=" -X github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/app.ReleasePublicKey=$RELEASE_PUBLIC_KEY"
 fi
-cd "$root/engines/backpack"
+cd "$root/engines/soberlinkpack"
 pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.cache/sober-tunnel-libpcap}"
 bash scripts/build-libpcap.sh "$pcap_prefix"
 export CGO_CFLAGS="-I$pcap_prefix/include ${CGO_CFLAGS:-}"

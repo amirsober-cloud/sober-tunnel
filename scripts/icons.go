@@ -11,7 +11,7 @@ import (
 )
 
 func main() {
-	dir := "engines/backpack/internal/webui/assets/icons"
+	dir := "engines/soberlinkpack/internal/webui/assets/icons"
 	for name, size := range map[string]int{"icon-192.png": 192, "icon-512.png": 512, "icon-maskable-512.png": 512, "apple-touch-icon.png": 180} {
 		img := image.NewRGBA(image.Rect(0, 0, size, size))
 		for y := 0; y < size; y++ {

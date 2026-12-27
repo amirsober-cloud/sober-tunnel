@@ -24,19 +24,19 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: |
             go.work.sum
-            engines/backpack/go.sum
+            engines/soberlinkpack/go.sum
             engines/camouflage/go.sum
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
       - name: Check edit panel and listener lifecycle
         run: |
-          node --input-type=module --check < engines/backpack/internal/webui/panel/js/views/edit.js
-          go test -count=1 -timeout 3m ./engines/backpack/internal/tunnel/chain ./engines/backpack/internal/server ./engines/backpack/internal/server/transport ./engines/backpack/internal/webui
+          node --input-type=module --check < engines/soberlinkpack/internal/webui/panel/js/views/edit.js
+          go test -count=1 -timeout 3m ./engines/soberlinkpack/internal/tunnel/chain ./engines/soberlinkpack/internal/server ./engines/soberlinkpack/internal/server/transport ./engines/soberlinkpack/internal/webui
       - name: Test fallback with live tunnels
         run: >-
-          go test -v -count=1 -timeout 6m ./engines/backpack/internal/e2e
+          go test -v -count=1 -timeout 6m ./engines/soberlinkpack/internal/e2e
           -run '^(TestClientFallsBackToATransportTheServerSpeaks|TestServerRotatesToTheTransportTheClientIsUsing|TestTwoRotatingEndsStartedOutOfStepConverge|TestQUICToWSSRecovery)$'
       - name: Verify paired standby with default keepalive and real primary loss
-        run: go test -v -count=1 -timeout 4m ./engines/backpack/internal/manage -run '^Test(PairedStandbySurvivesPrimaryLoss|StandbyEchoRejectsCorruption)$'
+        run: go test -v -count=1 -timeout 4m ./engines/soberlinkpack/internal/manage -run '^Test(PairedStandbySurvivesPrimaryLoss|StandbyEchoRejectsCorruption)$'
       - name: Package Linux executables
         env:
           GOARCH: ${{ matrix.arch }}
@@ -63,11 +63,11 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: |
             go.work.sum
-            engines/backpack/go.sum
+            engines/soberlinkpack/go.sum
             engines/camouflage/go.sum
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
       - name: Run panel tests
-        run: node --test engines/backpack/internal/webui/paneltest/*.test.js
+        run: node --test engines/soberlinkpack/internal/webui/paneltest/*.test.js
       - name: Verify per-instance rule cleanup in an isolated network namespace
         run: |
           sudo apt-get install -y iptables
@@ -75,8 +75,8 @@ jobs:
           sudo unshare --net env SOBER_ISOLATED_NETFILTER=1 "$RUNNER_TEMP/check-firewall" -test.run '^TestIsolatedNetfilter$' -test.v
       - name: Check updated configuration and tunnel edit paths
         run: |
-          go test ./engines/backpack/internal/portaudit ./engines/backpack/config ./engines/backpack/internal/app ./engines/backpack/internal/mimicmgr ./engines/camouflage/internal/firewall
-          go test ./engines/backpack/internal/manage -run 'Test(EveryConfigKey|ConnTestTable|L3Summary|ThePanelEditMoves|DirectUDPBudget)'
+          go test ./engines/soberlinkpack/internal/portaudit ./engines/soberlinkpack/config ./engines/soberlinkpack/internal/app ./engines/soberlinkpack/internal/mimicmgr ./engines/camouflage/internal/firewall
+          go test ./engines/soberlinkpack/internal/manage -run 'Test(EveryConfigKey|ConnTestTable|L3Summary|ThePanelEditMoves|DirectUDPBudget)'
       - name: Build combined distribution
         run: GOAMD64=v1 bash scripts/build.sh
       - uses: actions/upload-artifact@v4
@@ -96,7 +96,7 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: |
             go.work.sum
-            engines/backpack/go.sum
+            engines/soberlinkpack/go.sum
             engines/camouflage/go.sum
       - uses: actions/download-artifact@v4
         with:
@@ -106,21 +106,21 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libpcap-dev
           chmod +x build/sober-tunnel build/sober-tunnel-mimic
       - name: Guard traffic accounting and pool selection allocation budgets
-        run: go test -count=1 -run 'AllocationBudget' -bench 'Benchmark(DirectionalCounters|PoolSelection)$' -benchmem ./engines/backpack/internal/metrics ./engines/camouflage/internal/pool
+        run: go test -count=1 -run 'AllocationBudget' -bench 'Benchmark(DirectionalCounters|PoolSelection)$' -benchmem ./engines/soberlinkpack/internal/metrics ./engines/camouflage/internal/pool
       - name: Check continuation and pool races
         run: go test -race -count 5 -timeout 8m ./engines/camouflage/internal/resumestream ./engines/camouflage/internal/ingress ./engines/camouflage/internal/pool
       - name: Stress concurrent websocket mux admissions
-        run: go test -count 20 -timeout 3m ./engines/backpack/internal/e2e -run '^TestTransportConcurrentConnections/wsmux$'
+        run: go test -count 20 -timeout 3m ./engines/soberlinkpack/internal/e2e -run '^TestTransportConcurrentConnections/wsmux$'
       - name: Verify Direct xDi path MTU on a raw ICMP socket
-        run: go test -exec sudo -v -count=1 ./engines/backpack/internal/utils/network -run '^TestDirectXdiSocketEnablesPathMTUProbing$'
+        run: go test -exec sudo -v -count=1 ./engines/soberlinkpack/internal/utils/network -run '^TestDirectXdiSocketEnablesPathMTUProbing$'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel
-        run: go test -p 4 -timeout 20m ./engines/backpack/... ./engines/camouflage/...
+        run: go test -p 4 -timeout 20m ./engines/soberlinkpack/... ./engines/camouflage/...
       - name: Check browser code
         run: |
-          find engines/backpack/internal/webui/panel/js -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -n1 sh -c 'node --input-type=module --check < "$0"'
-          node engines/backpack/internal/webui/paneltest/mimic-form.test.mjs
+          find engines/soberlinkpack/internal/webui/panel/js -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -n1 sh -c 'node --input-type=module --check < "$0"'
+          node engines/soberlinkpack/internal/webui/paneltest/mimic-form.test.mjs
   raw-carriers:
     needs: build
     runs-on: ubuntu-latest
@@ -141,13 +141,13 @@ jobs:
           export BIN="$PWD/build/sober-tunnel"
           for carrier in pck gre ip6gre; do
             export W="$(mktemp -d)"
-            timeout 240 unshare --map-auto --map-root-user --net --mount --fork -- bash engines/backpack/internal/e2e/testdata/l3live.sh "$carrier" | tee "build/$carrier-live.log"
+            timeout 240 unshare --map-auto --map-root-user --net --mount --fork -- bash engines/soberlinkpack/internal/e2e/testdata/l3live.sh "$carrier" | tee "build/$carrier-live.log"
             grep -q '^RESULT OK' "build/$carrier-live.log"
           done
       - name: Reverse PCK interface recovery
         run: |
           export BIN="$PWD/build/sober-tunnel" W="$(mktemp -d)"
-          timeout 240 unshare --map-auto --map-root-user --net --mount --fork -- bash engines/backpack/internal/e2e/testdata/revpcklive.sh | tee build/reverse-pck-live.log
+          timeout 240 unshare --map-auto --map-root-user --net --mount --fork -- bash engines/soberlinkpack/internal/e2e/testdata/revpcklive.sh | tee build/reverse-pck-live.log
           grep -q '^RESULT OK' build/reverse-pck-live.log
       - uses: actions/upload-artifact@v4
         if: always()
@@ -179,7 +179,7 @@ jobs:
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel
           BACKPACK_PREV_BINARY: ${{ github.workspace }}/build/previous/sober-tunnel
-        run: go test -v -timeout 10m ./engines/backpack/internal/e2e -run 'Test(ThePreviousReleaseStillTalksToThisOne|AProvedTunnelRefusesTheOlderHandshake)$'
+        run: go test -v -timeout 10m ./engines/soberlinkpack/internal/e2e -run 'Test(ThePreviousReleaseStillTalksToThisOne|AProvedTunnelRefusesTheOlderHandshake)$'
   native-browser:
     needs: build
     runs-on: ubuntu-latest
@@ -235,6 +235,60 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libpcap-dev
-          go test -tags manualvalidation -c -o "$RUNNER_TEMP/rollback.test" ./engines/backpack/internal/manage
+          go test -tags manualvalidation -c -o "$RUNNER_TEMP/rollback.test" ./engines/soberlinkpack/internal/manage
           test "${{ runner.environment }}" = github-hosted
           sudo bash scripts/test-systemd-rollback.sh "$RUNNER_TEMP/rollback.test" --disposable-runner
+
+  branding-migration:
+    # One manual validation on a new GitHub-hosted VM only. It tests the old
+    # updater against the new source layout without touching a real VPS.
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - name: Build exact pre-branding v0.5.8 source and its updater test
+        env:
+          CGO_ENABLED: '0'
+          GOAMD64: v1
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin 10684a5b7e0804ff156c97cfa152935f8b854b94
+          git worktree add --detach "$RUNNER_TEMP/branding-previous" FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/branding-previous" rev-parse HEAD)" = 10684a5b7e0804ff156c97cfa152935f8b854b94
+          mkdir -p "$RUNNER_TEMP/branding-old-bin"
+          sed 's#github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack#github.com/backpack/backpack#g' engines/soberlinkpack/internal/manage/branding_systemd_linux_test.go > "$RUNNER_TEMP/branding-previous/engines/backpack/internal/manage/branding_systemd_linux_test.go"
+          (
+            cd "$RUNNER_TEMP/branding-previous"
+            go build -buildvcs=false -o "$RUNNER_TEMP/branding-old-bin/sober-tunnel" ./engines/backpack
+            go build -buildvcs=false -o "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" ./engines/camouflage/cmd/camouflage
+            go test -buildvcs=false -tags manualvalidation -c -o "$RUNNER_TEMP/branding-old-updater.test" ./engines/backpack/internal/manage
+          )
+          chmod +x build/sober-tunnel build/sober-tunnel-mimic
+      - name: Verify bidirectional mixed-version SoberLinkPack traffic
+        env:
+          BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel
+          BACKPACK_PREV_BINARY: ${{ runner.temp }}/branding-old-bin/sober-tunnel
+          CGO_ENABLED: '0'
+        run: go test -v -count=1 -timeout 6m ./engines/soberlinkpack/internal/e2e -run '^Test(ThePreviousReleaseStillTalksToThisOne|PreviousVersionConfigStillDecodes|PreviousVersionConfigStillCarriesTraffic)$'
+      - name: Verify mixed-version Camouflage traffic with no internet route
+        run: |
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            ip address add 198.51.100.10/32 dev lo
+            python3 "$1" "$2" "$3" --isolated-netns
+          ' bash "$PWD/scripts/check-branding-mimic.py" "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" "$PWD/build/sober-tunnel-mimic"
+      - name: Verify real old updater, byte-identical persisted files, service state and rollback
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo bash scripts/test-branding-systemd.sh "$RUNNER_TEMP/branding-old-updater.test" "$RUNNER_TEMP/branding-old-bin/sober-tunnel" "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" "$PWD/build/sober-tunnel" "$PWD/build/sober-tunnel-mimic" --disposable-runner

@@ -13,7 +13,7 @@ fi
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 work="$(mktemp -d -t sober-tunnel-install.XXXXXXXX)"
 trap 'rm -rf -- "$work"' EXIT
-if [[ ! -f "$root/scripts/build.sh" || ! -f "$root/engines/backpack/go.mod" ]]; then
+if [[ ! -f "$root/scripts/build.sh" || ! -f "$root/engines/soberlinkpack/go.mod" ]]; then
   git clone --depth 1 --branch main https://github.com/amirsober-cloud/sober-tunnel.git "$work/source"
   root="$work/source"
 fi

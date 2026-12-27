@@ -17,11 +17,11 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: |
             go.work.sum
-            engines/backpack/go.sum
+            engines/soberlinkpack/go.sum
             engines/camouflage/go.sum
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
       - name: Check concurrent admission, replay and authentication
-        run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/backpack/internal/utils/acceptloop
+        run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/soberlinkpack/internal/utils/acceptloop
       - name: Run all three modules
         if: always()
-        run: go test -p 4 -count=1 -timeout 20m ./... ./engines/backpack/... ./engines/camouflage/...
+        run: go test -p 4 -count=1 -timeout 20m ./... ./engines/soberlinkpack/... ./engines/camouflage/...

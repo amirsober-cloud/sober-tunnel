@@ -26,6 +26,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/compatidentity"
 	"io"
 	mrand "math/rand/v2"
 	"net"
@@ -45,7 +46,8 @@ const (
 	lenHdrLen = 4                          // encrypted length header: uint16 payloadLen + uint16 padLen
 	magicSize = 8
 	authPlain = magicSize // auth frame plaintext = magic only (no wall-clock timestamp)
-	hkdfInfo  = "hedioum-aead-v1"
+	// Legacy v1 key derivation domain: immutable for installed peers.
+	hkdfInfo = compatidentity.AEADInfo
 
 	hsDeadline = 10 * time.Second
 )

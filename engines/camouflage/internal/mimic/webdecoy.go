@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/compatidentity"
 	"net"
 	"net/http"
 	"time"
@@ -76,7 +77,8 @@ var apacheVersions = []string{
 
 // NewDecoyProfile derives a stable, unique decoy identity from a seed (the auth token).
 func NewDecoyProfile(seed string) DecoyProfile {
-	h := sha256.Sum256([]byte("hedioum-decoy\x00" + seed))
+	// Keep existing seeded identities stable across an upgrade.
+	h := sha256.Sum256([]byte(compatidentity.DecoySeed + seed))
 	ver := apacheVersions[int(h[0])%len(apacheVersions)]
 	daysAgo := int(binary.BigEndian.Uint16(h[1:3]))%700 + 30 // 30..730 days
 	secs := int(binary.BigEndian.Uint16(h[3:5])) % 86400

@@ -1,7 +1,7 @@
 # Local recovery and validation — 2026-11-15
 
 The interrupted working tree was preserved. The integrated product entrypoint
-is `engines/backpack`; `cmd/client` and `cmd/server` are the earlier prototype.
+is `engines/soberlinkpack`; `cmd/client` and `cmd/server` are the earlier prototype.
 
 Fixed prototype multiplexing: register pooled sessions, share a single
 forwarder/read loop per connection, serialize frame writes in both directions,

@@ -25,4 +25,4 @@ foreach ($command in $allowed) { if (!$catalog.Contains($command)) { throw "Miss
 $catalog['setup-iran'] = $catalog['add-node']
 $catalog['check-ip'] = @()
 $json = ConvertTo-Json -InputObject $catalog -Depth 6
-[IO.File]::WriteAllText("$repoRoot/engines/backpack/internal/mimicmgr/options.json", $json.Replace("`r`n","`n")+"`n", (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText("$repoRoot/engines/soberlinkpack/internal/mimicmgr/options.json", $json.Replace("`r`n","`n")+"`n", (New-Object Text.UTF8Encoding($false)))

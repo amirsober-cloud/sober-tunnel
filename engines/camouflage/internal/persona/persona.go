@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/compatidentity"
 	"sort"
 )
 
@@ -70,7 +71,8 @@ func Known(name string) bool {
 // Auto deterministically selects a persona from the seed (the node's secret token),
 // so a server always wears the same persona and the population spreads across all three.
 func Auto(seed string) string {
-	h := sha256.Sum256([]byte("hedioum-persona\x00" + seed))
+	// Preserve deterministic profiles produced for existing installations.
+	h := sha256.Sum256([]byte(compatidentity.PersonaSeed + seed))
 	return order[int(h[0])%len(order)]
 }
 
@@ -131,7 +133,8 @@ func seededOrder(items []string, seed string) []string {
 	}
 	arr := make([]kv, len(items))
 	for i, it := range items {
-		h := sha256.Sum256([]byte("hedioum-fill\x00" + seed + "\x00" + it))
+		// Legacy deterministic filler domain; changing it would churn existing profiles.
+		h := sha256.Sum256([]byte(compatidentity.FillerSeed + seed + "\x00" + it))
 		arr[i] = kv{binary.BigEndian.Uint64(h[:8]), it}
 	}
 	sort.Slice(arr, func(i, j int) bool {

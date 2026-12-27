@@ -12,6 +12,6 @@ arch="${GOARCH:-$(go env GOARCH)}"
 archive="$root/build/sober-tunnel_linux_${arch}.tar.gz"
 pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.cache/sober-tunnel-libpcap}"
 cp "$pcap_prefix/LICENSE.libpcap" "$root/build/LICENSE.libpcap"
-tar -czf "$archive" -C "$root/build" sober-tunnel sober-tunnel-mimic LICENSE.libpcap -C "$root" LICENSE NOTICE engines/backpack/LICENSE engines/camouflage/LICENSE engines/backpack/internal/thirdparty/kcp-go/LICENSE engines/backpack/internal/thirdparty/smux/LICENSE
+tar -czf "$archive" -C "$root/build" sober-tunnel sober-tunnel-mimic LICENSE.libpcap -C "$root" LICENSE NOTICE engines/soberlinkpack/LICENSE engines/camouflage/LICENSE engines/soberlinkpack/internal/thirdparty/kcp-go/LICENSE engines/soberlinkpack/internal/thirdparty/smux/LICENSE
 (cd "$root/build"; sha256sum sober-tunnel_linux_*.tar.gz > SHA256SUMS)
 echo "Created $archive with both binaries, licenses and SHA256SUMS."

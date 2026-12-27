@@ -1,9 +1,9 @@
 # Sober Tunnel
 
-A shared management panel for SoberLinkPack (the adapted BackPack engine) and the independent Camouflage core.
+A shared management panel for SoberLinkPack and the independent Camouflage core.
 
 - Reverse/direct port forwarding, TCP, WebSocket/TLS, KCP, QUIC, UDP,
-  transport fallback, and a separate layer-3 engine from BackPack.
+  transport fallback, and a separate layer-3 engine from SoberLinkPack.
 - Protocol camouflage, authenticated encrypted connections, dynamic pools,
   draining, SOCKS5 TCP/UDP, TUN, DNS and gateway mode from Camouflage.
 - One web panel: the existing transport/management screens plus **Camouflage**
@@ -11,13 +11,13 @@ A shared management panel for SoberLinkPack (the adapted BackPack engine) and th
   editable, including advanced fields. Both ends must run this combined build
   to manage camouflage through the fleet API.
 
-The management entrypoint lives in `engines/backpack`. Camouflage instances run
+The management entrypoint lives in `engines/soberlinkpack`. Camouflage instances run
 the independent `sober-tunnel-mimic --foreground --config <file>` executable,
 with a separate systemd service per instance. The panel manages both engines.
 The original `cmd/client` and `cmd/server` are retained as the earlier prototype;
 they are not the entrypoint for the integrated product.
 
-See the [BackPack 2.1 comparison and separate build](docs/backpack-2.1.md).
+See [upstream sources and licenses](engines/README.md) and the [branding migration](docs/branding-migration.md).
 
 See [connection security](docs/connection-security.md) for admission limits,
 authentication monitoring, the optional temporary block and Fail2Ban samples.

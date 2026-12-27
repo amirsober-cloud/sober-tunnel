@@ -14,7 +14,7 @@ claim that every upstream feature has been validated on a production route.
 
 - Complete upstream source snapshots included under engines/, preserving module
   identities, source licenses, notices and attribution.
-- One combined executable entrypoint (engines/backpack/main.go) linking both
+- One combined executable entrypoint (engines/soberlinkpack/main.go) linking both
   engine families through Camouflage's new public engine package.
 - One panel, with the existing transport/management screens and a Camouflage
   page for isolated native JSON configurations. No second Camouflage panel starts.
@@ -55,7 +55,7 @@ Passed with the locally installed Go 1.26.5, with GOWORK=off:
 
 ```powershell
 go test ./...
-go test ./engines/backpack/internal/mimicmgr/manager.go ./engines/backpack/internal/mimicmgr/manager_test.go
+go test ./engines/soberlinkpack/internal/mimicmgr/manager.go ./engines/soberlinkpack/internal/mimicmgr/manager_test.go
 go test ./engines/camouflage/config/config.go ./engines/camouflage/config/config_test.go ./engines/camouflage/config/sober_test.go
 ```
 
@@ -67,7 +67,7 @@ validation/systemd. They do not establish that systemd works on Windows.
 
 - The Go 1.26.10 archive was verified against the official download checksum.
 - Built the combined executable from the workspace with `go build -p 1
-  -trimpath -o build/sober-tunnel ./engines/backpack`.
+  -trimpath -o build/sober-tunnel ./engines/soberlinkpack`.
 - Passed the integrated main-package test and the original sober-tunnel
   workspace tests under Go 1.26.10.
 - Passed BackPack packages `internal/mimicmgr`, `internal/webui`,
@@ -150,7 +150,7 @@ validation/systemd. They do not establish that systemd works on Windows.
 ```sh
 go test ./...
 (cd engines/camouflage && go test -p 1 -parallel 1 -timeout 20m ./...)
-(cd engines/backpack && go test -p 1 -parallel 1 -timeout 20m ./...)
+(cd engines/soberlinkpack && go test -p 1 -parallel 1 -timeout 20m ./...)
 bash scripts/build.sh
 ```
 

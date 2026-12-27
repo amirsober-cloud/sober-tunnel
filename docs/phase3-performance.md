@@ -35,7 +35,7 @@ Run from the workspace root. The load test uses Windows performance counters. Ru
     go test -run '^$' -bench BenchmarkLocalStream -benchtime 500ms -benchmem -count 5 -cpu 1 ./engines/camouflage/internal/securestream
     go test -run '^$' -bench 'Benchmark(IdleBuffers|PartialReads)' -benchmem -count 5 -cpu 1 ./engines/camouflage/internal/securestream
     go test -tags loadbench -v -run '^TestLocalLoad$' -count 5 -cpu 4 ./engines/camouflage/internal/securestream
-    go test -run TestBatchScratch -bench BenchmarkReceiveScratch -benchmem -cpu 1 ./engines/backpack/internal/tunnel/l3
+    go test -run TestBatchScratch -bench BenchmarkReceiveScratch -benchmem -cpu 1 ./engines/soberlinkpack/internal/tunnel/l3
 
 ## Quality follow-up
 

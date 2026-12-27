@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.5.4"]
+    tags: ["v0.5.5"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.5.4
+        default: v0.5.5
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Camouflage allows up to 45 seconds for Yamux writes in both directions so brief stalls on slow links are less likely to interrupt transfers. On Linux, sustained TCP retransmissions lower session priority. A verified replacement takes new streams while existing streams finish. Combined updates and rollbacks remember which BackPack and Camouflage tunnels were active, preserve stopped tunnels, and check local readiness after restart. Failed health checks trigger rollback of both binaries and report recovery failures."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "BackPack plain transports now bound per-flow UDP queue memory, preserve receive-only UDP flows, retire expired flows promptly, and handle queue timing and empty WebSocket control messages safely. TCPMux and WSMux release pool slots when sessions end and pool shrink no longer blocks. Includes regression tests. Existing wire protocols, Camouflage fixes, CPU baseline compatibility and update recovery are unchanged."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

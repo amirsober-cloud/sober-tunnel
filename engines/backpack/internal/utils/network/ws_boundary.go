@@ -16,6 +16,17 @@ type upgradeBoundaryConn struct {
 	headersDone bool
 }
 
+// UpgradeBoundaryConn keeps bytes that follow an HTTP upgrade available through
+// the returned connection (for a caller handing it to a raw stream protocol).
+// Wrap a TLS connection after its handshake, not the encrypted socket underneath.
+func UpgradeBoundaryConn(conn net.Conn) net.Conn {
+	return newUpgradeBoundaryConn(conn)
+}
+
+// NetConn exposes the underlying connection for socket options only. Reads
+// must go through this wrapper to retain the buffered upgrade bytes.
+func (c *upgradeBoundaryConn) NetConn() net.Conn { return c.Conn }
+
 func newUpgradeBoundaryConn(conn net.Conn) net.Conn {
 	return &upgradeBoundaryConn{Conn: conn, reader: bufio.NewReader(conn)}
 }

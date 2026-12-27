@@ -32,3 +32,11 @@ transport engine: bounded UDP flow queues and lifecycle, mux slot recovery,
 non-blocking pool shrink, and validation of empty WebSocket control messages.
 The full upstream release is not imported; existing wire and config defaults
 remain unchanged. Upstream license and attribution continue to apply.
+
+A second set of fixes from the same BackPack v2.2.0 release bounds KCP output
+pacing after abnormally long RTT measurements, confirms a newly negotiated
+L3 session even when traffic is idle, and accepts both boundary ports in
+explicit Plain mappings. The Plain WSMux/WSSMux data dialer also reuses
+Sober's existing HTTP upgrade boundary reader, preserving coalesced mux
+bytes without relying on Gorilla's private internals. Wire defaults,
+Camouflage, and the original upstream licenses remain unchanged.

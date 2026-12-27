@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/utils/network"
 	"github.com/gorilla/websocket"
 )
 
@@ -108,6 +109,10 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 		edgeIP = addr
 	}
 
+	// Only pooled mux data connections switch to raw SMUX after the upgrade.
+	// Keep the control channel's TLS identity and ordinary WebSocket behavior.
+	rawMux := path != "/channel" && (mode == config.WSMUX || mode == config.WSSMUX)
+
 	// path generation
 	if path != "/channel" {
 		path = fmt.Sprintf("%s/%s", path, strconv.Itoa(int(randomUserID)))
@@ -131,6 +136,9 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 				}
 				if mode == config.WSMUX || mode == config.WSSMUX {
 					MuxSocket(conn) // speed edit: see MuxSocket
+				}
+				if rawMux {
+					return network.UpgradeBoundaryConn(conn), nil
 				}
 				return conn, nil
 			},
@@ -161,6 +169,32 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 				}
 				return conn, nil
 			},
+		}
+		if rawMux {
+			// Gorilla would otherwise buffer bytes after the upgrade inside
+			// its private reader. Complete the same TLS handshake first, then
+			// constrain the HTTP reader to the actual header boundary.
+			dialer.NetDialTLSContext = func(dialCtx context.Context, _, hostPort string) (net.Conn, error) {
+				raw, err := dialer.NetDial("tcp", hostPort)
+				if err != nil {
+					return nil, err
+				}
+				host, _, err := net.SplitHostPort(hostPort)
+				if err != nil {
+					raw.Close()
+					return nil, err
+				}
+				cfg := tlsConfig.Clone()
+				if cfg.ServerName == "" {
+					cfg.ServerName = host
+				}
+				conn := tls.Client(raw, cfg)
+				if err := conn.HandshakeContext(dialCtx); err != nil {
+					raw.Close()
+					return nil, err
+				}
+				return network.UpgradeBoundaryConn(conn), nil
+			}
 		}
 	}
 

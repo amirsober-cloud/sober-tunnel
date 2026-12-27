@@ -3,6 +3,11 @@ on:
   push:
     branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5]
   workflow_dispatch:
+    inputs:
+      branding_soak:
+        description: "Run extended matched Camouflage load and security tests"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -292,3 +297,17 @@ jobs:
         run: |
           test "${{ runner.environment }}" = github-hosted
           sudo bash scripts/test-branding-systemd.sh "$RUNNER_TEMP/branding-old-updater.test" "$RUNNER_TEMP/branding-old-bin/sober-tunnel" "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" "$PWD/build/sober-tunnel" "$PWD/build/sober-tunnel-mimic" --disposable-runner
+
+      - name: Compare old and new Camouflage under sustained load
+        if: inputs.branding_soak
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            ip address add 198.51.100.10/32 dev lo
+            python3 -u "$1" "$2" "$3" --isolated-netns --soak-seconds 120
+          ' bash "$PWD/scripts/check-branding-mimic.py" "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" "$PWD/build/sober-tunnel-mimic"
+
+      - name: Repeat authentication, replay and admission tests with race detector
+        if: inputs.branding_soak
+        run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/soberlinkpack/internal/utils/acceptloop

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Real old/new Camouflage TCP traffic. Run only in an isolated netns."""
+import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -7,6 +9,7 @@ import pathlib
 import socket
 import socketserver
 import struct
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -16,6 +19,11 @@ import time
 DEST = "198.51.100.10"
 TOKEN = "branding-test-only-0123456789abcdef"
 PAYLOAD = hashlib.sha256(b"sober-branding").digest() * 1024
+
+
+class EchoServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    request_queue_size = 128
 
 
 class Echo(socketserver.BaseRequestHandler):
@@ -40,7 +48,7 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def roundtrip(port, echo_port):
+def roundtrip(port, echo_port, payload=PAYLOAD):
     with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
         sock.sendall(b"\x05\x01\x00")
         assert recv_exact(sock, 2) == b"\x05\x00"
@@ -52,11 +60,11 @@ def roundtrip(port, echo_port):
         else:
             recv_exact(sock, {1: 4, 4: 16}[atyp])
         recv_exact(sock, 2)
-        sock.sendall(PAYLOAD)
-        assert recv_exact(sock, len(PAYLOAD)) == PAYLOAD
+        sock.sendall(payload)
+        assert recv_exact(sock, len(payload)) == payload
 
 
-def run_pair(egress, ingress, echo_port):
+def run_pair(egress, ingress, echo_port, after_ready=None):
     # Both configs remain the same bytes across execution, including the token.
     with tempfile.TemporaryDirectory(prefix="sober-branding-") as work:
         root = pathlib.Path(work)
@@ -85,7 +93,8 @@ def run_pair(egress, ingress, echo_port):
                 with log.open("wb") as stream:
                     processes.append(subprocess.Popen(
                         [binary, "--foreground", "--config", str(cfg)], cwd=work,
-                        stdout=stream, stderr=subprocess.STDOUT))
+                        stdout=stream, stderr=subprocess.STDOUT,
+                        env={**os.environ, "GOMAXPROCS": "2"} if after_ready else None))
             deadline = time.monotonic() + 30
             while True:
                 assert all(p.poll() is None for p in processes), "daemon exited"
@@ -96,6 +105,8 @@ def run_pair(egress, ingress, echo_port):
                     if time.monotonic() > deadline:
                         raise AssertionError("old/new SOCKS traffic did not recover") from error
                     time.sleep(.2)
+            if after_ready is not None:
+                after_ready(socks, echo_port, processes)
             for p, expected in original.items():
                 assert p.read_bytes() == expected, f"configuration rewritten: {p.name}"
         except Exception:
@@ -113,17 +124,97 @@ def run_pair(egress, ingress, echo_port):
                     p.wait()
 
 
+def process_sample(processes):
+    rss, fds, cpu = 0, 0, 0.0
+    for p in processes:
+        if p.poll() is not None:
+            raise RuntimeError(f"daemon exited with code {p.returncode}")
+        root = pathlib.Path(f"/proc/{p.pid}")
+        status = dict(line.split(":", 1) for line in (root / "status").read_text().splitlines())
+        stat = (root / "stat").read_text().rsplit(")", 1)[1].split()
+        rss += int(status["VmRSS"].split()[0]) / 1024
+        fds += len(list((root / "fd").iterdir()))
+        cpu += (int(stat[11]) + int(stat[12])) / os.sysconf("SC_CLK_TCK")
+    return time.monotonic(), rss, fds, cpu
+
+
+def measure_load(label, seconds, port, echo_port, processes):
+    # Sequential levels, identical offered load on both builds, no pressure on
+    # external hosts. Fresh SOCKS connections exercise allocation and cleanup.
+    for workers in (4, 16, 32):
+        samples = []
+        warm = time.monotonic() + 10
+        end = warm + seconds
+
+        def load(i):
+            latencies, errors = [], []
+            sequence = 0
+            while time.monotonic() < end:
+                tick = time.monotonic()
+                payload = hashlib.sha256(f"{i}:{sequence}".encode()).digest() * 1024
+                sequence += 1
+                try:
+                    roundtrip(port, echo_port, payload)
+                    if tick >= warm:
+                        latencies.append((time.monotonic() - tick) * 1000)
+                except (OSError, AssertionError, KeyError) as error:
+                    errors.append(repr(error))
+                time.sleep(max(0, .2 - (time.monotonic() - tick)))
+            return latencies, errors
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
+            jobs = [executor.submit(load, i) for i in range(workers)]
+            while time.monotonic() < end:
+                if time.monotonic() >= warm:
+                    samples.append(process_sample(processes))
+                time.sleep(1)
+            results = [f.result() for f in jobs]
+        latencies = sorted(x for values, _ in results for x in values)
+        errors = [x for _, values in results for x in values]
+        if not latencies or len(samples) < 10:
+            raise RuntimeError("insufficient load samples")
+        third = len(samples) // 3
+        rss = [x[1] for x in samples]
+        fd = [x[2] for x in samples]
+        total_cpu = samples[-1][3] - samples[0][3]
+        print(json.dumps({
+            "build": label, "workers": workers, "seconds": seconds,
+            "successful_round_trips": len(latencies), "errors": len(errors),
+            "p95_ms": round(latencies[int(.95 * (len(latencies) - 1))], 2),
+            "p99_ms": round(latencies[int(.99 * (len(latencies) - 1))], 2),
+            "rss_median_mib": round(statistics.median(rss), 2),
+            "rss_peak_mib": round(max(rss), 2),
+            "rss_early_late_mib": [round(statistics.mean(rss[:third]), 2), round(statistics.mean(rss[-third:]), 2)],
+            "fd_early_late": [round(statistics.mean(fd[:third]), 2), round(statistics.mean(fd[-third:]), 2)],
+            "cpu_pct_one_core": round(100 * total_cpu / (samples[-1][0] - samples[0][0]), 2),
+            "echo_mbps": round(len(latencies) * len(PAYLOAD) * 16 / seconds / 1e6, 2),
+        }), flush=True)
+        if errors:
+            raise RuntimeError(f"{label}/{workers} had {len(errors)} errors: {errors[:5]}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[3] != "--isolated-netns":
-        raise SystemExit("usage: check-branding-mimic.py OLD_BINARY NEW_BINARY --isolated-netns")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("old")
+    parser.add_argument("new")
+    parser.add_argument("--isolated-netns", required=True, action="store_true")
+    parser.add_argument("--soak-seconds", type=int, default=0)
+    args = parser.parse_args()
+    if args.soak_seconds and not 30 <= args.soak_seconds <= 600:
+        parser.error("--soak-seconds must be 30–600")
     # Refuse to start a public listener on an ordinary host.
     links = subprocess.check_output(["ip", "-j", "link", "show"])
     if [x["ifname"] for x in json.loads(links)] != ["lo"]:
         raise SystemExit("expected an isolated network namespace containing only lo")
-    old, new = (str(pathlib.Path(x).resolve(strict=True)) for x in sys.argv[1:3])
-    with socketserver.ThreadingTCPServer((DEST, 0), Echo) as echo:
+    old, new = (str(pathlib.Path(x).resolve(strict=True)) for x in (args.old, args.new))
+    with EchoServer((DEST, 0), Echo) as echo:
         threading.Thread(target=echo.serve_forever, daemon=True).start()
-        for egress, ingress in [(old, new), (new, old)]:
-            run_pair(egress, ingress, echo.server_address[1])
-            print(f"PASS {pathlib.Path(egress).name} egress + {pathlib.Path(ingress).name} ingress: {len(PAYLOAD)} bytes; configs unchanged")
+        if args.soak_seconds:
+            for label, egress, ingress in [("baseline", old, old), ("candidate", new, new)]:
+                run_pair(egress, ingress, echo.server_address[1],
+                         lambda port, target, processes: measure_load(label, args.soak_seconds, port, target, processes))
+        else:
+            for egress, ingress in [(old, new), (new, old)]:
+                run_pair(egress, ingress, echo.server_address[1])
+                print(f"PASS {pathlib.Path(egress).name} egress + {pathlib.Path(ingress).name} ingress: {len(PAYLOAD)} bytes; configs unchanged")
         echo.shutdown()

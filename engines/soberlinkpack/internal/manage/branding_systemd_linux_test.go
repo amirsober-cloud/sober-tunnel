@@ -213,8 +213,13 @@ log_level = "error"
 		out := <-result
 		t.Logf("real TCP probe: %d unsuccessful samples, longest interval between successful probes %v", out.failed, out.longestGap)
 	}()
+	archive := os.Getenv("SOBER_BRANDING_ARCHIVE")
+	candidateVersion := versionInArchive(archive)
+	if candidateVersion == "" {
+		t.Fatal("could not read candidate version from the archive")
+	}
 	start := time.Now()
-	if err := ApplyLocalUpdate(LocalUpdate{Path: os.Getenv("SOBER_BRANDING_ARCHIVE"), Checksums: os.Getenv("SOBER_BRANDING_SUMS"), Version: "v0.5.8"}, func(s string) { t.Log(s) }); err != nil {
+	if err := ApplyLocalUpdate(LocalUpdate{Path: archive, Checksums: os.Getenv("SOBER_BRANDING_SUMS"), Version: candidateVersion}, func(s string) { t.Log(s) }); err != nil {
 		t.Fatal(err)
 	}
 	waitReady()

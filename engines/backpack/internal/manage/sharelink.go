@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -746,7 +747,7 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 			l.Fallbacks = append(l.Fallbacks, string(t))
 		}
 		l.Dwell = cfg.Server.FallbackDwell
-		if cfg.Server.Transport == "kcp" || cfg.Server.Transport == config.XDI {
+		if cfg.Server.Transport == "kcp" || cfg.Server.Transport == config.XDI || slices.Contains(cfg.Server.FallbackTransports, config.KCP) {
 			l.FECData, l.FECParity = cfg.Server.DataShards, cfg.Server.ParityShards
 		}
 

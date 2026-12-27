@@ -19,6 +19,12 @@ fallback_transports  = ["quic", "kcp", "tcpmux"]
 fallback_dwell       = 60
 ```
 
+## Compatibility of standby choices
+
+The management UI and CLI offer only compatible reverse stream transports. Direct/L3 and native tunnels, UDP-only forwarding, managed helpers, explicit encryption layers, TLS-terminating proxy/simple-auth or CDN edge settings, and active load balancing are not eligible for new transport chains. A protected transport only offers protected candidates. The server also checks PROXY protocol support; the client checks its outbound proxy. Raw packet carriers are not newly offered as standby choices because they require independent path preparation. Legacy selections remain visible and removable; unrelated edits do not automatically delete them. A standby uses the same forwarded services and peer identity, not a second independent tunnel or a separate exit server.
+
+A new TLS or KCP/mux standby is prepared before the chain is saved; its settings are retained in the config and paired values are included in the setup link. The existing controller tries the primary first, then runs one candidate at a time. It does not automatically migrate an established healthy standby back to the primary; that would require coordinated failback and may interrupt active sessions.
+
 ## Both ends need the same list
 
 This is the one way to configure it wrongly, so it is worth saying plainly: the

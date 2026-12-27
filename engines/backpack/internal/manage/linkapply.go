@@ -203,7 +203,13 @@ func updateReverseFromLink(link ShareLink, o LinkApplyOptions, existing string) 
 	if s.Role != "client" {
 		return LinkApplied{}, fmt.Errorf("%q is not a client tunnel", existing)
 	}
+	before := s
 	syncWireSettings(&s, paired, link, host)
+	if fallbackPolicyChanged(before, s) {
+		if err := validateFallbackSelection(s); err != nil {
+			return LinkApplied{}, err
+		}
+	}
 	if why := reverseLinkClash(s); why != "" {
 		return LinkApplied{}, errors.New(why)
 	}
@@ -223,6 +229,9 @@ func updateReverseFromLink(link ShareLink, o LinkApplyOptions, existing string) 
 func applyReverseLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	s, err := kharejFromLink(link, o)
 	if err != nil {
+		return LinkApplied{}, err
+	}
+	if err := validateFallbackSelection(s); err != nil {
 		return LinkApplied{}, err
 	}
 	if why := reverseLinkClash(s); why != "" {

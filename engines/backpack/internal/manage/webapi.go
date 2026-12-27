@@ -741,6 +741,7 @@ func EditTunnelWithScope(name string, e TunnelEdit) (bool, error) {
 	// What the form was filled with, so only what the operator changed on it
 	// is applied. See changedFrom.
 	shown := tuneOf(s)
+	before := s
 
 	// In this order, which is load-bearing: the transport first, because it
 	// decides what the rest may be; the preset before the manual knobs, so a
@@ -773,6 +774,11 @@ func EditTunnelWithScope(name string, e TunnelEdit) (bool, error) {
 	}
 	if !changed {
 		return false, fmt.Errorf("nothing to change")
+	}
+	if fallbackPolicyChanged(before, s) {
+		if err := prepareFallback(&s); err != nil {
+			return false, err
+		}
 	}
 	if err := guardReverseEdit(s); err != nil {
 		return false, err
@@ -1021,8 +1027,9 @@ func (e TunnelEdit) editProxyProtocol(s *TunnelSpec) (bool, error) {
 // TunnelSettings is a tunnel's current editable state, for filling the panel's
 // Edit form.
 type TunnelSettings struct {
-	FallbackTransports []string `json:"fallbackTransports,omitempty"`
-	FallbackDwell      int      `json:"fallbackDwell"`
+	FallbackTransports []string            `json:"fallbackTransports,omitempty"`
+	FallbackDwell      int                 `json:"fallbackDwell"`
+	FallbackOptions    map[string][]string `json:"fallbackOptions"`
 
 	Name       string `json:"name"`
 	Role       string `json:"role"`
@@ -1070,6 +1077,7 @@ func TunnelSettingsOf(name string) (TunnelSettings, error) {
 	out := TunnelSettings{
 		FallbackTransports: s.FallbackTransports,
 		FallbackDwell:      s.FallbackDwell,
+		FallbackOptions:    fallbackOptions(s),
 
 		Name:          s.Name,
 		Role:          s.Role,

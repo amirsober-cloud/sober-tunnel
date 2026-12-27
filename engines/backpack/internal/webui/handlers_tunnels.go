@@ -152,6 +152,10 @@ func (s *server) handleTunnelEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t, ok := manage.Find(req.Name); ok && (manage.IsDirectKind(t) || manage.IsNativeKind(t)) {
+		if req.FallbackTransports != nil || req.FallbackDwell != nil {
+			http.Error(w, "transport fallback is available only for compatible reverse tunnels", http.StatusBadRequest)
+			return
+		}
 		if err := manage.EditDirectSettings(req.Name, req.Direct); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

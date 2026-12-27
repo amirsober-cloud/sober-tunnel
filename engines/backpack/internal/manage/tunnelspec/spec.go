@@ -197,10 +197,22 @@ func (s Spec) writeTuning(p func(string, ...any)) {
 	}
 }
 
-// writeKCP emits the KCP knobs. It is a no-op for every other transport, so a
-// tunnel that is not on KCP never carries stale KCP settings in its config.
+// UsesTransport reports whether any member of the configured chain uses a capability.
+func (s Spec) UsesTransport(test func(string) bool) bool {
+	if test(s.Transport) {
+		return true
+	}
+	for _, t := range s.FallbackTransports {
+		if test(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// writeKCP emits these settings only when a primary or standby uses KCP.
 func (s Spec) writeKCP(p func(string, ...any)) {
-	if !isKCP(s.Transport) {
+	if !s.UsesTransport(isKCP) {
 		return
 	}
 	p("kcp_mtu = %d\n", s.KCPMTU)
@@ -296,7 +308,7 @@ func (s Spec) Render() string {
 		// out so the file says what the tunnel does rather than relying on a
 		// default that has changed once already.
 		p("accept_udp = %t\n", s.AcceptUDP)
-		if needsTLS(s.Transport) {
+		if s.UsesTransport(needsTLS) {
 			p("tls_cert = %q\n", s.TLSCert)
 			p("tls_key = %q\n", s.TLSKey)
 			// Emitted only when in use, so a config written before Let's
@@ -314,7 +326,7 @@ func (s Spec) Render() string {
 				p("simple_auth = true\n")
 			}
 		}
-		if isMux(s.Transport) {
+		if s.UsesTransport(isMux) {
 			p("mux_con = %d\n", s.MuxCon)
 			p("mux_version = %d\n", s.MuxVersion)
 			p("mux_framesize = %d\n", s.MuxFrameSize)
@@ -394,7 +406,7 @@ func (s Spec) Render() string {
 	if isWS(s.Transport) && s.EdgeIP != "" {
 		p("edge_ip = %q\n", s.EdgeIP)
 	}
-	if needsTLS(s.Transport) && s.SimpleAuth {
+	if s.UsesTransport(needsTLS) && s.SimpleAuth {
 		p("simple_auth = true\n")
 	}
 	if s.Proxy != "" {
@@ -412,7 +424,7 @@ func (s Spec) Render() string {
 	if s.ZeroCopy {
 		p("zero_copy = true\n")
 	}
-	if isMux(s.Transport) {
+	if s.UsesTransport(isMux) {
 		p("mux_session = %d\n", s.MuxCon)
 		p("mux_version = %d\n", s.MuxVersion)
 		p("mux_framesize = %d\n", s.MuxFrameSize)

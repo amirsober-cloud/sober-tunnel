@@ -3,6 +3,7 @@ package manage
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -441,14 +442,14 @@ func reverseClientFromLink(link ShareLink, host string) TunnelSpec {
 	if link.PeerAuth {
 		s.PeerAuth = network.PeerAuthRequired
 	}
-	if PlainMux(link.Tr) {
+	if PlainMux(link.Tr) || slices.ContainsFunc(link.Fallbacks, isMux) {
 		// Keep a missing version as auto, instead of replacing it with a
 		// preset's v2. Each transport then applies its own runtime default.
 		s.MuxVersion = link.MuxVer
 	} else if link.MuxVer > 0 {
 		s.MuxVersion = link.MuxVer
 	}
-	if link.Tr == "kcp" || (link.Tr == "xdi" && link.FECData > 0) {
+	if link.Tr == "kcp" || (link.Tr == "xdi" && link.FECData > 0) || slices.Contains(link.Fallbacks, "kcp") {
 		s.KCPDataShards, s.KCPParityShards = link.FECData, link.FECParity
 	}
 	// The Iran server's other addresses are this side's backups from the day
@@ -647,6 +648,13 @@ func reverseBusyPorts(specs []string, bindAddr, transport string) []string {
 // the result. It reports false, having said why and waited for Enter, when
 // the tunnel was not created; on success the caller finishes the screen.
 func finishSetup(s TunnelSpec) bool {
+	if len(s.FallbackTransports) > 0 {
+		if err := validateFallbackSelection(s); err != nil {
+			tui.Error(err.Error())
+			tui.PressEnter()
+			return false
+		}
+	}
 	// The same refusal the panel makes, at the same point: before anything is
 	// written. Two creation paths that disagree about what is allowed is how a
 	// check ends up covering half the product — see portClash for what this is

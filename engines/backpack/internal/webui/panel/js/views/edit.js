@@ -1,5 +1,6 @@
 import { reviewTargets } from '../ui/guard-targets.js';
 import { changes } from '../lib/review.js';
+import { fallbackChoices, fallbackCapable, availableFallbacks } from '../lib/fallback.js';
 /* Edit one tunnel.
  *
  * The form is the preview's; the values come from /api/tunnel/settings and go
@@ -147,15 +148,13 @@ function read(root) {
  * only to have it rejected is worse than one that never asked.
  */
 const isMux = t => ['tcpmux', 'wsmux', 'wssmux', 'kcp', 'xdi', 'spoof', 'pck'].includes(t);
-const fallbackTransports = ['tcp', 'tcpmux', 'stealth', 'ws', 'wss', 'wsmux', 'wssmux', 'kcp', 'quic', 'udp', 'xdi', 'pck'];
-const fallbackCapable = t => fallbackTransports.includes(t);
 const needsTLS = t => ['wss', 'wssmux'].includes(t);
 const isKCP = t => ['kcp', 'xdi', 'spoof', 'pck'].includes(t);
 const isDatagram = t => ['udp', 'kcp', 'xdi', 'quic', 'pck'].includes(t);
 const takesProxyProtocol = t =>
   ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck'].includes(t);
 
-function wireFallback(root) {
+function wireFallback(root, settings) {
   const field = root.querySelector('[name="fallbackTransports"]');
   const primary = root.querySelector('[name="transport"]');
   const choice = root.querySelector('#edit-fallback-choice');
@@ -164,8 +163,9 @@ function wireFallback(root) {
   const selected = field.value.split(',').map(value => value.trim()).filter(Boolean);
 
   function render() {
-    const available = fallbackTransports.filter(value => value !== primary.value && !selected.includes(value));
-    choice.replaceChildren(new Option(available.length ? 'Choose a transport' : 'All transports added', ''));
+    const allowed = fallbackChoices(settings, primary.value);
+    const available = availableFallbacks(settings, primary.value, selected);
+    choice.replaceChildren(new Option(available.length ? 'Choose a compatible transport' : 'No compatible transport available', ''));
     for (const value of available) choice.add(new Option(value, value));
     choice.disabled = available.length === 0;
     add.disabled = true;
@@ -182,7 +182,7 @@ function wireFallback(root) {
         update();
         (order.children[index]?.querySelector('button') || choice).focus();
       });
-      item.append(value, remove);
+      item.append(allowed.includes(value) ? value : value + " (incompatible — remove before changing chain)", remove);
       order.append(item);
     });
   }
@@ -233,8 +233,10 @@ function shapeForTransport(root, settings, tunnel) {
   show('.certrow', server && needsTLS(t));
 
   // Which half of the tunnel this is decides the rest.
-  show('[data-fallback-tab]', fallbackCapable(t));
-  root.querySelector('[data-tab="Fallback"]').toggleAttribute('data-off', !fallbackCapable(t));
+  const pendingFallbacks = (root.querySelector('[name="fallbackTransports"]')?.value || '').split(',').map(v => v.trim()).filter(Boolean);
+  const canFallback = !direct && (fallbackCapable(settings, t) || pendingFallbacks.length > 0);
+  show('[data-fallback-tab]', canFallback);
+  root.querySelector('[data-tab="Fallback"]').toggleAttribute('data-off', !canFallback);
   show(byName('serverAddr'), !server);
   show(byName('ports'), server);
   show(byName('tune.acceptUDP'), server);
@@ -607,7 +609,7 @@ export async function editView(ctx) {
       try {
         settings = await api.tunnelSettings(name);
         if (settings.kind === 'direct') { settings = settings.direct || {}; direct = true; }
-      } catch (e) { oops(e); }
+      } catch (e) { oops(e); close(); return; }
 
       if (direct) {
         /* Only History stays in the tab row; the reverse tabs have no pane. */
@@ -644,7 +646,7 @@ export async function editView(ctx) {
          * 85.10.11.51:443 has to see that on the next visit, or accepting the
          * field unchanged would quietly widen the tunnel to every interface. */
         fill(root, { ...settings, tunnelPort: bindValue(settings) });
-        wireFallback(root);
+        wireFallback(root, settings);
         /* The family is not a field, so fill() never touches it and the dialog
            opened showing whichever one the preview happened to be drawn with —
            WebSocket, on every tunnel, including a TCP one. It is derived: the

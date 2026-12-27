@@ -180,6 +180,9 @@ func ChangeTransport(name, transport string) error {
 	if err := switchTransport(&s, transport); err != nil {
 		return err
 	}
+	if err := prepareFallback(&s); err != nil {
+		return err
+	}
 	return applySpec(s)
 }
 
@@ -238,6 +241,9 @@ func SetLoadBalance(name string, on bool) error {
 	if s.Role != "client" {
 		return fmt.Errorf("load balancing is a client-side setting")
 	}
+	if on && len(s.FallbackTransports) > 0 && !s.LoadBalance {
+		return fmt.Errorf("turn off the standby transport chain before enabling active load balancing")
+	}
 	if on && len(s.FallbackAddrs) == 0 {
 		return fmt.Errorf("add at least one backup server address first — there is nothing to balance across")
 	}
@@ -271,6 +277,11 @@ func SetProxyProtocol(name string, on bool) error {
 		return fmt.Errorf("it is already %s", map[bool]string{true: "on", false: "off"}[on])
 	}
 	s.ProxyProtocol = on
+	if on && len(s.FallbackTransports) > 0 {
+		if err := validateFallbackSelection(s); err != nil {
+			return err
+		}
+	}
 	return applySpec(s)
 }
 

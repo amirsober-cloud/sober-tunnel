@@ -36,6 +36,9 @@ func SetFallbackTransports(name string, list []string, dwell int) error {
 	}
 	s.FallbackTransports = clean
 	s.FallbackDwell = dwell
+	if err := prepareFallback(&s); err != nil {
+		return err
+	}
 	return applySpec(s)
 }
 
@@ -81,6 +84,12 @@ func changeFallbackTransports(name string, spec TunnelSpec) {
 	tui.Info("Chain     : " + chainSummary(spec.Transport, spec.FallbackTransports))
 	fmt.Println()
 	tui.Warn("Both Ends Need The Same List In The Same Order.")
+	choices := fallbackChoices(spec, selectedTransport(spec))
+	if len(choices) == 0 {
+		tui.Warn("No compatible new fallback for this tunnel. Blank clears an existing chain.")
+	} else {
+		tui.Info("Compatible: " + strings.Join(choices, ", "))
+	}
 	fmt.Println()
 
 	fmt.Println()

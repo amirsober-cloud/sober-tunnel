@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.5.7"]
+    tags: ["v0.5.8"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.5.7
+        default: v0.5.8
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Camouflage traffic on the Overview dashboard now uses the same MB and MB/s cards, shared gradient graph and theme as the per-instance view. Samples are collected only on new stats responses; stopped or unavailable cores clear stale rates. Includes regression tests; both tunnel engines and stored byte counters are unchanged."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Reverse transport fallback now offers only compatible standby choices in the panel and management commands, preserves eligible TLS, mux and KCP settings, and carries paired settings in setup links. Existing incompatible selections remain visible and removable. Reverse QUIC with a configured standby detects a failed path sooner by bounding idle and keepalive timers; single-carrier QUIC is unchanged. Live paired QUIC-to-WSS recovery and browser save/reopen regression checks are included. Both peers must use the same ordered chain. Transport changes require existing connections to reconnect; automatic failback to the primary is not included. No Camouflage transport behavior is changed."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

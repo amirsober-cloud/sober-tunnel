@@ -25,3 +25,10 @@ Do not run upstream install.sh to install the combined product.
 The product's GitHub release target is amirsober-cloud/sober-tunnel. Online
 updates require its own signing key stamped at build time. Upstream release
 keys and binaries must never overwrite the combined product.
+
+Selected BackPack v2.2.0 fixes (upstream commit
+`01256adbb7d218b1de40f5e3cca0905a45aaeacb`) are backported into the plain
+transport engine: bounded UDP flow queues and lifecycle, mux slot recovery,
+non-blocking pool shrink, and validation of empty WebSocket control messages.
+The full upstream release is not imported; existing wire and config defaults
+remain unchanged. Upstream license and attribution continue to apply.

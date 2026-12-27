@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v0.5.5"]
+    tags: ["v0.5.6"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v0.5.5
+        default: v0.5.6
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "BackPack plain transports now bound per-flow UDP queue memory, preserve receive-only UDP flows, retire expired flows promptly, and handle queue timing and empty WebSocket control messages safely. TCPMux and WSMux release pool slots when sessions end and pool shrink no longer blocks. Includes regression tests. Existing wire protocols, Camouflage fixes, CPU baseline compatibility and update recovery are unchanged."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "BackPack bounds KCP pacing after extreme RTT stalls, confirms idle L3 rekeys, preserves coalesced WebSocket upgrade bytes and accepts boundary forwarding ports. TCP relays preserve directional EOF and final response bytes, existing mux versions survive preset edits and legacy setup links, connection state is written promptly, DNS failures are reported correctly, and panel event handlers no longer accumulate. Camouflage pins localhost UDP associations to their first valid sender, drops oversized SOCKS replies without closing the association, refuses unadvertised authentication methods, and preserves native Yamux directional FIN. Native AWG and kernel tunnel edits recognize their existing config tables. The Camouflage traffic panel shows MB and MB/s with two theme-matched gradient series and clears stale readings. Includes regression tests and mixed-version checks; existing CPU baseline, supported carriers, preset tuning, and update recovery are retained."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

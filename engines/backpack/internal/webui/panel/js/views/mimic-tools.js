@@ -2,6 +2,7 @@ import { $, esc, copyText } from '../lib/dom.js';
 import * as api from '../api.js';
 import { go } from '../router.js';
 import { savedFlags, pairingFlags } from '../lib/mimic-form.js';
+import { formatMB, readTraffic, trafficChart } from '../lib/mimic-traffic.js';
 
 const labels = {
   'setup-foreign': 'Create foreign exit', 'setup-iran': 'Create Iran hub',
@@ -20,7 +21,7 @@ const choices = {
 export function mimicView(ctx) {
   let closed=false, current='', node='', catalog={}, poll=null, busy=false, job=null;
   let savedConfig=null, networkDefaults={}, selectedAlias="", networkDefaultsRequest=0;
-  let trafficTimer=null, trafficPrevious=null, trafficSamples=[];
+  let trafficTimer=null, trafficGeneration=0, trafficState={previous:null,samples:[]};
   const host=$('#view');
   ctx.setTeardown(()=>{closed=true; clearTimeout(poll); clearTimeout(trafficTimer);});
   host.innerHTML=`<section class="mimic-page">
@@ -35,7 +36,7 @@ export function mimicView(ctx) {
       <label><input id="mimic-rollback" type="checkbox"> Remove a new service and its configuration if the first start fails</label>
       <div class="mimic-actions"><button id="mimic-save">Validate and save</button><button id="mimic-preflight">Preflight checks</button><button data-mimic-action="start">Start</button><button data-mimic-action="stop">Stop</button><button data-mimic-action="restart">Restart</button><button id="mimic-logs">Logs</button><button data-mimic-action="delete">Delete</button></div>
       <p id="mimic-result" role="status" aria-live="polite"></p><pre id="mimic-output" tabindex="0"></pre><button id="mimic-copy">Copy result</button>
-      <section><h3>Camouflage traffic</h3><p id="mimic-traffic-status">Select an instance to view traffic.</p><svg id="mimic-traffic-chart" viewBox="0 0 600 140" role="img" aria-label="Camouflage send and receive rates" style="width:100%;height:140px"><polyline id="mimic-tx" fill="none" stroke="#f59e0b" stroke-width="2"/><polyline id="mimic-rx" fill="none" stroke="#22c55e" stroke-width="2"/></svg><small>Orange: sent · Green: received · bytes/s · recent 2 minutes</small></section><section><h3>Diagnostics</h3><p>Tests run on the selected server and use the saved configuration. A completed run may contain failed checks; read each result.</p><label>Diagnostic<select id="mimic-diagnostic"></select></label><div id="mimic-test-fields" class="mimic-fields"></div><button id="mimic-run">Run diagnostic</button><p id="mimic-job" role="status"></p><pre id="mimic-test-output" tabindex="0"></pre></section>
+      <section class="mimic-traffic"><h3>Camouflage traffic</h3><p id="mimic-traffic-status" class="mimic-traffic-status">Select an instance to view traffic.</p><div class="mimic-traffic-cards"><div class="mimic-received"><span>↓ Received</span><strong id="mimic-rx-rate">—</strong><small id="mimic-rx-total">—</small></div><div class="mimic-sent"><span>↑ Sent</span><strong id="mimic-tx-rate">—</strong><small id="mimic-tx-total">—</small></div></div><div class="mimic-chart-caption"><span><i class="mimic-received-dot"></i>Received</span><span><i class="mimic-sent-dot"></i>Sent</span><span>MB/s</span></div><div id="mimic-traffic-chart"></div><small>Recent 2 minutes · 1 MB = 1,048,576 bytes (as in tunnel totals)</small></section><section><h3>Diagnostics</h3><p>Tests run on the selected server and use the saved configuration. A completed run may contain failed checks; read each result.</p><label>Diagnostic<select id="mimic-diagnostic"></select></label><div id="mimic-test-fields" class="mimic-fields"></div><button id="mimic-run">Run diagnostic</button><p id="mimic-job" role="status"></p><pre id="mimic-test-output" tabindex="0"></pre></section>
       <section><h3>Connect x-ui / 3x-ui</h3><p>On the Iran hub, add a SOCKS outbound to 127.0.0.1 and this node’s SOCKS port. Route the chosen inbound tags to that outbound, keeping domestic/direct rules ahead of it. Use remote DNS / AsIs. Both processes must share the same network namespace; Docker bridge containers have their own 127.0.0.1.</p><button id="mimic-xui">Generate x-ui settings</button><label>Xray settings format<select id="mimic-xui-format"><option value="legacy_outbound">3x-ui / servers[]</option><option value="modern_outbound">Current Xray / address + port</option></select></label><pre id="mimic-xui-output" tabindex="0"></pre><button id="mimic-xui-copy">Copy x-ui settings</button></section>
       <details><summary>Host operations</summary><p>These apply to the selected server. Review ports before changing OpenSSH. Start the instance before selecting Open ports. New iptables rules are scoped to this instance and withdrawn on stop. Approve ports again after editing the configuration. UFW, firewalld and unrelated rules are separate. Each action requires its own confirmation.</p><button data-host="move-ssh">Move OpenSSH to saved decoy port</button><button data-host="open-firewall">Open saved exit listen ports</button><button data-host="bbr">Enable BBR</button></details>
     </section></div></section>`;
@@ -118,14 +119,14 @@ function operation(command) {
  }
 }
   function fresh() {
-    savedConfig=null;networkDefaults={};selectedAlias='';get('mimic-edit-node-label').hidden=true;clearTimeout(trafficTimer);trafficPrevious=null;trafficSamples=[];clearTimeout(poll);job=null;current='';get('mimic-rollback').checked=false;get('mimic-rollback').disabled=false;get('mimic-name').value='';get('mimic-name').readOnly=false;
+    savedConfig=null;networkDefaults={};selectedAlias='';get('mimic-edit-node-label').hidden=true;resetTraffic('Select an instance to view traffic.');clearTimeout(poll);job=null;current='';get('mimic-rollback').checked=false;get('mimic-rollback').disabled=false;get('mimic-name').value='';get('mimic-name').readOnly=false;
     get('mimic-heading').textContent='New tunnel';get('mimic-config').value='';get('mimic-job').textContent='';get('mimic-test-output').textContent='';get('mimic-xui-output').textContent='';xui=[];xuiNode.replaceChildren();output('');message('');operation('setup-foreign');
   }
   async function select(instance) {
     const result=await api.mimicSettings(instance,node);if(closed)return;
     clearTimeout(poll);job=null;current=result.name;get('mimic-name').value=current;get('mimic-name').readOnly=true;get('mimic-rollback').checked=false;get('mimic-rollback').disabled=true;
     get('mimic-heading').textContent=current;get('mimic-config').value=JSON.stringify(result.config,null,2);
-    clearTimeout(trafficTimer); trafficPrevious=null; trafficSamples=[]; pollTraffic(current,node);
+    resetTraffic('Waiting for traffic samples…'); pollTraffic(current,node,trafficGeneration);
     savedConfig=result.config;networkDefaults=result.network_defaults||{};selectedAlias=result.config.foreign_nodes?.[0]?.alias||'';
     get('mimic-edit-node-label').hidden=result.config.role!=='iran';
     get('mimic-edit-node').innerHTML=(result.config.foreign_nodes||[]).map(n=>`<option value="${esc(n.alias)}">${esc(n.alias)}</option>`).join('');
@@ -139,23 +140,36 @@ function operation(command) {
     get('mimic-diagnostic').value=result.config.role==='foreign'?'check-ip':'probe';form(get('mimic-diagnostic').value,'mimic-test-fields');
     try {const previous=JSON.parse(sessionStorage.getItem('sober-camouflage-job'));if(previous?.name===current&&previous.node===node){job=previous;pollJob();}}catch{}
   }
-  async function pollTraffic(instance, server) {
+  function renderTraffic(status) {
+    get('mimic-traffic-status').textContent=status;
+    const last=trafficState.samples.at(-1), data=trafficState.previous;
+    for(const [id,key] of [['rx','received'],['tx','sent']]){
+      get('mimic-'+id+'-rate').textContent=last?formatMB(last[key])+' MB/s':'—';
+      get('mimic-'+id+'-total').textContent=data?'Total: '+formatMB(data[key])+' MB':'—';
+    }
+    get('mimic-traffic-chart').innerHTML=data?trafficChart(trafficState.samples):'';
+  }
+  function resetTraffic(status) {
+    clearTimeout(trafficTimer);
+    trafficGeneration++;
+    trafficState={previous:null,samples:[]};
+    renderTraffic(status);
+  }
+  async function pollTraffic(instance, server, generation) {
+    const active=()=>!closed&&current===instance&&node===server&&trafficGeneration===generation;
     try {
       const data=await api.mimicTraffic(instance,server);
-      if(closed||current!==instance||node!==server)return;
-      const fresh=Date.now()-data.timestamp<5000;
-      if(fresh&&trafficPrevious&&data.started===trafficPrevious.started&&data.timestamp>trafficPrevious.timestamp){
-        const seconds=(data.timestamp-trafficPrevious.timestamp)/1000;
-        trafficSamples.push([Math.max(0,data.sent-trafficPrevious.sent)/seconds,Math.max(0,data.received-trafficPrevious.received)/seconds]);
-        if(trafficSamples.length>60)trafficSamples.shift();
+      if(!active())return;
+      trafficState=readTraffic(trafficState,data);
+      renderTraffic(!trafficState.fresh?'Core stopped or metrics unavailable':
+        trafficState.samples.length?'Live traffic':'Waiting for traffic samples…');
+    }catch(e){
+      if(active()){
+        trafficState={previous:null,samples:[]};
+        renderTraffic(e.message);
       }
-      trafficPrevious=fresh?data:null;
-      const last=trafficSamples.at(-1)||[0,0];
-      get('mimic-traffic-status').textContent=fresh?`Sent ${Math.round(last[0]).toLocaleString()} B/s · Received ${Math.round(last[1]).toLocaleString()} B/s · Total sent ${Number(data.sent).toLocaleString()} B · received ${Number(data.received).toLocaleString()} B`:'Core stopped or metrics unavailable';
-      const max=Math.max(1,...trafficSamples.flat());
-      for(const [id,index] of [['mimic-tx',0],['mimic-rx',1]])get(id).setAttribute('points',trafficSamples.map((v,i)=>`${i*600/59},${135-v[index]/max*130}`).join(' '));
-    }catch(e){if(!closed&&current===instance&&node===server)get('mimic-traffic-status').textContent=e.message;}
-    if(!closed&&current===instance&&node===server)trafficTimer=setTimeout(()=>pollTraffic(instance,server),2000);
+    }
+    if(active())trafficTimer=setTimeout(()=>pollTraffic(instance,server,generation),2000);
   }
   async function load() {
     const items=await api.mimicInstances(node);if(closed)return;

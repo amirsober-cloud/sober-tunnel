@@ -27,3 +27,24 @@
 .mimic-page pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto}
 .mimic-actions {display:flex;flex-wrap:wrap}#mimic-result {white-space:pre-wrap}
 @media(max-width:700px) {.mimic-layout {grid-template-columns:1fr}.mimic-layout section {padding:12px}}
+
+/* Match the live tunnel metrics' two gradient series and theme palette. */
+.mimic-layout .mimic-traffic{margin:18px 0;background:var(--s1);border-color:var(--ln2)}
+.mimic-traffic-status{font-size:12px;color:var(--mu);margin-bottom:12px}
+.mimic-traffic-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.mimic-traffic-cards>div{background:var(--s2);border:1px solid var(--ln);border-radius:12px;padding:12px;min-width:0}
+.mimic-traffic-cards span,.mimic-traffic-cards small{display:block;color:var(--mu);overflow-wrap:anywhere}
+.mimic-traffic-cards strong{display:block;font-size:clamp(15px,2.2vw,24px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mimic-received strong{color:var(--sc1)}.mimic-sent strong{color:var(--sc2)}
+.mimic-chart-caption{display:flex;align-items:center;gap:14px;font-size:11px;color:var(--mu);margin:6px 0}
+.mimic-chart-caption span{display:flex;align-items:center;gap:6px}
+.mimic-chart-caption span:last-child{margin-left:auto}
+.mimic-chart-caption i{width:10px;height:10px;border-radius:3px;flex:none}
+.mimic-received-dot{background:var(--sc1)}.mimic-sent-dot{background:var(--sc2)}
+.mimic-chart-body{display:flex;gap:8px;align-items:stretch}
+.mimic-chart-body svg{display:block;width:100%;min-width:0;height:160px}
+.mimic-chart-axis{display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--mu);font-size:10px;font-variant-numeric:tabular-nums;padding:0 0 3px}
+.mimic-grid{stroke:var(--ln2);stroke-width:1;vector-effect:non-scaling-stroke}
+.mimic-chart-line{stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.mimic-chart-times{display:flex;justify-content:space-between;gap:8px;color:var(--mu);font-size:11px;margin:4px 0 10px}
+.mimic-traffic-empty{display:grid;place-items:center;min-height:160px;color:var(--mu);font-size:12px}

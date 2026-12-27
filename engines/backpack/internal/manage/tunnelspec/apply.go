@@ -141,7 +141,7 @@ func validateConfigBody(body []byte) error {
 	if _, err := toml.Decode(string(body), &cfg); err != nil {
 		return fmt.Errorf("invalid tunnel configuration: %w", err)
 	}
-	if cfg.Server.BindAddr == "" && cfg.Client.RemoteAddr == "" && !cfg.L3.Enabled() && !cfg.Direct.Present() {
+	if cfg.Server.BindAddr == "" && cfg.Client.RemoteAddr == "" && !cfg.L3.Enabled() && !cfg.Direct.Present() && !cfg.AWG.Enabled() && !cfg.Kernel.Enabled() {
 		return errors.New("configuration describes no tunnel")
 	}
 	return nil

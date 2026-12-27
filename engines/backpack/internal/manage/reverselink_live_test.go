@@ -342,9 +342,12 @@ func awaitTestEcho(addr string, udp bool, within time.Duration) error {
 		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
 		if _, err = c.Write(payload); err == nil {
 			got := make([]byte, len(payload))
-			if _, err = io.ReadFull(c, got); err == nil && string(got) == string(payload) {
-				c.Close()
-				return nil
+			if _, err = io.ReadFull(c, got); err == nil {
+				if string(got) == string(payload) {
+					c.Close()
+					return nil
+				}
+				err = fmt.Errorf("echo returned different bytes")
 			}
 		}
 		last = err

@@ -75,6 +75,7 @@ type QuicConfig struct {
 	ChannelSize   int
 	WebPort       int
 	Heartbeat     time.Duration
+	StandbyDwell  time.Duration
 	KeepAlive     time.Duration
 	SO_RCVBUF     int
 	SO_SNDBUF     int
@@ -86,22 +87,13 @@ type QuicConfig struct {
 }
 
 func (c *QuicConfig) settings() network.QUICSettings {
+	ping, idle := network.QUICReverseLiveness(c.KeepAlive, c.StandbyDwell)
 	return network.QUICSettings{
-		KeepAlivePeriod: c.KeepAlive,
-		MaxIdleTimeout:  quicIdleTimeout(c.KeepAlive),
+		KeepAlivePeriod: ping,
+		MaxIdleTimeout:  idle,
 		SO_RCVBUF:       c.SO_RCVBUF,
 		SO_SNDBUF:       c.SO_SNDBUF,
 	}
-}
-
-// quicIdleTimeout derives how long a connection may sit with no packets before
-// QUIC tears it down. It has to comfortably exceed the keepalive, or a healthy
-// but quiet tunnel would drop; a floor keeps it sane when keepalive is disabled.
-func quicIdleTimeout(keepAlive time.Duration) time.Duration {
-	if keepAlive <= 0 {
-		return 30 * time.Second
-	}
-	return 3 * keepAlive
 }
 
 func NewQuicServer(parentCtx context.Context, config *QuicConfig, logger *logrus.Logger) *QuicTransport {

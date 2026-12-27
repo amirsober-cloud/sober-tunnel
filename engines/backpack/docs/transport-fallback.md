@@ -8,14 +8,14 @@ A **fallback chain** is a list of carriers the tunnel may move to on its own.
 ```toml
 [client]
 transport            = "wss"
-fallback_transports  = ["quic", "kcp", "tcpmux"]
+fallback_transports  = ["quic", "wssmux", "stealth"]
 fallback_dwell       = 60      # seconds; optional, this is the default
 ```
 
 ```toml
 [server]
 transport            = "wss"
-fallback_transports  = ["quic", "kcp", "tcpmux"]
+fallback_transports  = ["quic", "wssmux", "stealth"]
 fallback_dwell       = 60
 ```
 
@@ -61,6 +61,12 @@ the grace period resets. Otherwise the chain tries the next transport. Total
 outage time also includes failure detection and establishing the replacement
 connection. Existing sessions need to reconnect after a transport change.
 
+For reverse QUIC with a real standby, the wire idle timeout is capped by the
+configured dwell (with a 30-second minimum cap), and the QUIC PING interval
+is shortened accordingly. This prevents long keepalive presets from delaying
+failure detection for several minutes. Single-carrier QUIC retains its previous
+timers. Dwell alone is not a promise of total recovery time.
+
 ## Relationship to backup addresses
 
 `fallback_addrs` answers *this address stopped answering* — a filtered IP, a
@@ -91,7 +97,7 @@ it a `startTransport` and a way to ask whether the control channel is up.
 
 ```toml
 transport           = "wss"
-fallback_transports = ["quic", "kcp", "tcpmux"]
+fallback_transports = ["quic", "wssmux", "stealth"]
 fallback_dwell      = 60      # ثانیه، اختیاری — همین پیش‌فرض است
 ```
 
@@ -117,6 +123,8 @@ timeout رد نشود.
 از نو شروع می‌شود. در غیر این صورت، زنجیره سراغ ترابری بعدی می‌رود. زمان قطعی
 شامل تشخیص قطع و برقراری ترابری جایگزین هم می‌شود. اتصال‌های قبلی پس از تغییر
 ترابری باید دوباره برقرار شوند.
+برای QUIC دارای مسیر پشتیبان، مهلت سکوت به مقدار dwell محدود می‌شود (با کف ۳۰ ثانیه
+برای سقف مهلت) و پینگ متناسب کوتاه می‌شود. QUIC بدون مسیر پشتیبان دست‌نخورده است.
 
 **نسبتش با آدرس‌های پشتیبان:** `fallback_addrs` جوابِ «این آدرس دیگر جواب نمی‌دهد»
 است (IP فیلترشده، پورت بسته، edge دیگری از CDN). `fallback_transports` جوابِ «این

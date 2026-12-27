@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const cfg=JSON.parse(await readFile('/etc/sober-tunnel/webui.json','utf8'));
 // A stopped BackPack tunnel must still render and leave Add tunnel usable.
 await writeFile('/etc/sober-tunnel/browser-wss.toml',
-  '[client]\nremote_addr = "127.0.0.1:2055"\ntransport = "wssmux"\ntoken = "browser-fixture"\n',
+  '[client]\nremote_addr = "127.0.0.1:2055"\ntransport = "wssmux"\ntoken = "browser-fixture-0123456789abcdef"\nskip_optz = true\n',
   {mode:0o600});
 const origin=`http://127.0.0.1:${cfg.port}`, base=origin+'/'+cfg.base_path.replace(/^\/+|\/+$/g,'');
 const chrome=spawn('chromium',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--remote-debugging-port=19222','--user-data-dir=/tmp/sober-native-browser','about:blank'],{stdio:'ignore'});
@@ -71,7 +71,23 @@ try {
   await evaluate("document.querySelector('[data-name=browser-wss] [data-act=more]').click();true");
   await until("document.querySelector('[data-name=browser-wss] .card-more.on [data-do=restart]')");
   await evaluate("document.querySelector('[data-name=browser-wss] [data-act=edit]').click();true");
-  await until("location.hash.endsWith('/browser-wss/edit') && document.querySelector('.dlg .ttl input[name=name]')?.value==='browser-wss'");
+  await until("location.hash.endsWith('/browser-wss/edit') && document.querySelector('.dlg .ttl input[name=name]')?.value==='browser-wss' && !document.querySelector('.dlg').classList.contains('priming')");
+  // Real edit form, real API and persisted TOML; only one reverse fixture is
+  // allowed to start via the disposable container's service stub.
+  await until("!document.querySelector('[data-fallback-tab]').hidden && [...document.querySelector('#edit-fallback-choice').options].some(o=>o.value==='wss')");
+  await evaluate("document.querySelector('[data-fallback-tab]').click();true");
+  assert(await evaluate("[...document.querySelector('#edit-fallback-choice').options].every(o=>['','wss','quic','stealth'].includes(o.value))"),'Incompatible or duplicate standby offered');
+  await evaluate(`(()=>{const choice=document.querySelector('#edit-fallback-choice');choice.value='wss';choice.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-fallback-add]').click();const dwell=document.querySelector('[name=fallbackDwell]');dwell.value='10';dwell.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+  assert(await evaluate("document.querySelector('[name=fallbackTransports]').value==='wss' && !document.querySelector('.dlg .primary').disabled"),'Standby selection did not reach the form');
+  await evaluate("document.querySelector('.dlg .primary').click();true");
+  await until("location.hash==='#/tunnels' && document.querySelector('[data-name=browser-wss] [data-act=edit]')");
+  const persisted=await readFile('/etc/sober-tunnel/browser-wss.toml','utf8');
+  assert(/fallback_transports\s*=\s*\[\s*"wss"\s*,?\s*\]/.test(persisted)&&/fallback_dwell\s*=\s*10/.test(persisted),'Standby not saved to the real tunnel file');
+  await evaluate("document.querySelector('[data-name=browser-wss] [data-act=edit]').click();true");
+  await until("document.querySelector('[name=fallbackTransports]')?.value==='wss' && document.querySelector('[name=fallbackDwell]')?.value==='10' && document.querySelector('[data-fallback-order] li')");
+  await evaluate("document.querySelector('[data-fallback-tab]').click();true");
+  assert(await evaluate("!document.querySelector('[data-fallback-order]').hidden && document.querySelector('[data-fallback-order] li').textContent.includes('wss') && !document.querySelector('#edit-fallback-choice option[value=wss]')"),'Reopening did not preserve the standby or exclude duplicates');
+  console.log('FALLBACK_BROWSER_OK: compatible choice, real save, persisted TOML and reopen');
   await evaluate("location.hash='/tunnels';true");
   await until("location.hash==='#/tunnels' && document.querySelector('[data-name=browser-wss] [data-act=edit]')");
   await evaluate("document.querySelector('[data-act=add]').click();true");

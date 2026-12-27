@@ -432,3 +432,24 @@ func TestQUICConnectionOutlivesItsSetupBudget(t *testing.T) {
 		t.Fatal("established connection did not survive setup cancellation")
 	}
 }
+
+func TestQUICReverseLivenessIsBoundedOnlyWithStandby(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		keep, dwell, ping, idle time.Duration
+	}{
+		{"ordinary", 75, 0, 75, 225},
+		{"standby default", 75, 60, 20, 60},
+		{"standby fast", 75, 10, 10, 30},
+		{"short keepalive", 8, 10, 8, 24},
+		{"keepalive disabled", 0, 10, 0, 30},
+		{"long dwell", 75, 300, 75, 225},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ping, idle := QUICReverseLiveness(tc.keep*time.Second, tc.dwell*time.Second)
+			if ping != tc.ping*time.Second || idle != tc.idle*time.Second {
+				t.Fatalf("ping=%s idle=%s; wanted %ds/%ds", ping, idle, tc.ping, tc.idle)
+			}
+		})
+	}
+}

@@ -78,3 +78,14 @@ func FallbackNames(list []TransportType) []string {
 	}
 	return out
 }
+
+// StandbyDwell returns zero unless there is a real alternative carrier.
+// Repeating the primary must retain the ordinary single-transport behavior.
+func StandbyDwell(primary TransportType, list []TransportType, seconds int) time.Duration {
+	for _, candidate := range list {
+		if candidate != primary && IsReverseTransport(candidate) {
+			return Dwell(seconds)
+		}
+	}
+	return 0
+}

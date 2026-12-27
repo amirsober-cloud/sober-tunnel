@@ -45,6 +45,7 @@ type QuicConfig struct {
 	Token          string
 	SnifferLog     string
 	Sniffer        bool
+	StandbyDwell   time.Duration
 	KeepAlive      time.Duration
 	RetryInterval  time.Duration
 	DialTimeOut    time.Duration
@@ -56,22 +57,14 @@ type QuicConfig struct {
 }
 
 func (c *QuicConfig) settings() network.QUICSettings {
+	ping, idle := network.QUICReverseLiveness(c.KeepAlive, c.StandbyDwell)
 	return network.QUICSettings{
 		DialTimeout:     c.DialTimeOut,
-		KeepAlivePeriod: c.KeepAlive,
-		MaxIdleTimeout:  quicIdleTimeout(c.KeepAlive),
+		KeepAlivePeriod: ping,
+		MaxIdleTimeout:  idle,
 		SO_RCVBUF:       c.SO_RCVBUF,
 		SO_SNDBUF:       c.SO_SNDBUF,
 	}
-}
-
-// quicIdleTimeout mirrors the server's: silence for longer than this means the
-// peer is gone. It has to comfortably exceed the keepalive.
-func quicIdleTimeout(keepAlive time.Duration) time.Duration {
-	if keepAlive <= 0 {
-		return 30 * time.Second
-	}
-	return 3 * keepAlive
 }
 
 func NewQuicClient(parentCtx context.Context, config *QuicConfig, logger *logrus.Logger) *QuicTransport {

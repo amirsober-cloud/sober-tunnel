@@ -231,6 +231,7 @@ func (s *Server) startTransport(ctx context.Context, tr config.TransportType) ru
 			BindAddr:       s.config.BindAddr,
 			Heartbeat:      time.Duration(s.config.Heartbeat) * time.Second,
 			KeepAlive:      time.Duration(s.config.Keepalive) * time.Second,
+			StandbyDwell:   config.StandbyDwell(s.config.Transport, s.config.FallbackTransports, s.config.FallbackDwell),
 			Token:          s.config.Token,
 			ChannelSize:    s.config.ChannelSize,
 			Ports:          s.config.Ports,

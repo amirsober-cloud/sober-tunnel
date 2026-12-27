@@ -35,6 +35,8 @@ jobs:
         run: >-
           go test -v -count=1 -timeout 6m ./engines/backpack/internal/e2e
           -run '^(TestClientFallsBackToATransportTheServerSpeaks|TestServerRotatesToTheTransportTheClientIsUsing|TestTwoRotatingEndsStartedOutOfStepConverge|TestQUICToWSSRecovery)$'
+      - name: Verify paired standby with default keepalive and real primary loss
+        run: go test -v -count=1 -timeout 4m ./engines/backpack/internal/manage -run '^Test(PairedStandbySurvivesPrimaryLoss|StandbyEchoRejectsCorruption)$'
       - name: Package Linux executables
         env:
           GOARCH: ${{ matrix.arch }}

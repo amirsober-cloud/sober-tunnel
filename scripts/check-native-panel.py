@@ -26,7 +26,9 @@ def systemctl():
     if args[0] == "daemon-reload":
         return
     unit = args[-1]
-    if not re.fullmatch(r"sober-mimic-[A-Za-z0-9_-]+\.service", unit):
+    # Permit only the explicitly named disposable reverse browser fixture.
+    reverse = unit == "sober-tunnel-browser-wss.service"
+    if not reverse and not re.fullmatch(r"sober-mimic-[A-Za-z0-9_-]+\.service", unit):
         raise SystemExit(1)
     state = Path("/tmp/sober-service-state")
     state.mkdir(exist_ok=True)
@@ -37,21 +39,31 @@ def systemctl():
         try:
             os.kill(pid, 0)
             active = True
+            if reverse:
+                # The detached fixture may have exited but still be a zombie
+                # in a container without an init reaper. It is not active.
+                try:
+                    active = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+                except FileNotFoundError:
+                    active = False
         except ProcessLookupError:
             pass
     if args[0] == "is-active":
         print("active" if active else "inactive")
         raise SystemExit(0 if active else 3)
-    if args[0] in ("disable", "restart") and active:
+    if args[0] in ("disable", "restart", "stop") and active:
         os.kill(pid, signal.SIGTERM)
         time.sleep(0.3)
         active = False
     if args[0] in ("enable", "restart") and not active:
         name = unit[len("sober-mimic-"):-len(".service")]
+        command = (["/usr/local/bin/sober-tunnel", "-c", "/etc/sober-tunnel/browser-wss.toml"]
+                   if reverse else
+                   ["/usr/local/bin/sober-tunnel-mimic", "--foreground", "--config",
+                    "/etc/sober-tunnel/mimic/" + name + ".json"])
         with (state / (unit + ".log")).open("ab") as output:
             process = subprocess.Popen(
-                ["/usr/local/bin/sober-tunnel-mimic", "--foreground", "--config",
-                 "/etc/sober-tunnel/mimic/" + name + ".json"],
+                command,
                 stdin=subprocess.DEVNULL, stdout=output, stderr=output,
                 start_new_session=True)
         pidfile.write_text(str(process.pid))
@@ -240,7 +252,10 @@ def main():
                     core.wait(timeout=10)
                 print("XRAY_CHAIN_OK:", shape, "Xray inbound -> local SOCKS -> camouflage -> HTTPS 200")
         if os.environ.get("SOBER_BROWSER_CHECK") == "1":
-            subprocess.run(["node", str(Path(__file__).with_name("check-native-browser.mjs"))], check=True, timeout=180)
+            try:
+                subprocess.run(["node", str(Path(__file__).with_name("check-native-browser.mjs"))], check=True, timeout=240)
+            finally:
+                subprocess.run(["systemctl", "stop", "sober-tunnel-browser-wss.service"], check=False)
         print("NATIVE_PANEL_E2E_OK: pairing, save, preflight, real engines, async probe/speed, x-ui export, SOCKS HTTPS 200")
     finally:
         panel.terminate()

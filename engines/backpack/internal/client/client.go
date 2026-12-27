@@ -303,6 +303,7 @@ func (c *Client) startTransport(ctx context.Context, tr config.TransportType, en
 			RemoteAddr:     c.config.RemoteAddr,
 			Endpoints:      endpoints,
 			KeepAlive:      time.Duration(c.config.Keepalive) * time.Second,
+			StandbyDwell:   config.StandbyDwell(c.config.Transport, c.config.FallbackTransports, c.config.FallbackDwell),
 			RetryInterval:  time.Duration(c.config.RetryInterval) * time.Second,
 			DialTimeOut:    time.Duration(c.config.DialTimeout) * time.Second,
 			ConnPoolSize:   c.config.ConnectionPool,

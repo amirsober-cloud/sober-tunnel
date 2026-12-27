@@ -64,6 +64,33 @@ type QUICSettings struct {
 	SO_SNDBUF int
 }
 
+// QUICReverseLiveness preserves the ordinary reverse QUIC timer. Only when
+// there is a genuine standby does the idle timer become bounded by the dwell
+// (with a 30-second floor), so a blackholed path cannot hold the server for
+// three long keepalive periods before the chain even starts its grace period.
+// Shorten the QUIC PING interval with the idle timer so a quiet healthy peer
+// stays connected. A configured zero keepalive remains disabled.
+func QUICReverseLiveness(keepalive, standbyDwell time.Duration) (ping, idle time.Duration) {
+	if keepalive <= 0 {
+		return keepalive, 30 * time.Second
+	}
+	idle = 3 * keepalive
+	if standbyDwell <= 0 {
+		return keepalive, idle
+	}
+	cap := standbyDwell
+	if cap < 30*time.Second {
+		cap = 30 * time.Second
+	}
+	if idle > cap {
+		idle = cap
+	}
+	if keepalive > idle/3 {
+		keepalive = idle / 3
+	}
+	return keepalive, idle
+}
+
 func (s QUICSettings) quicConfig() *quic.Config {
 	return &quic.Config{
 		KeepAlivePeriod: s.KeepAlivePeriod,

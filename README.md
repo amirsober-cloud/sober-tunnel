@@ -57,7 +57,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/amirsober-cloud/sober-tunnel
 و مدیریت می‌شود. فرم‌های اصلی، Persona، توکن pairing، تست اتصال و سرعت و
 تنظیمات آمادهٔ x-ui در پنل قرار دارند. ابزار native هم با نام
 `sober-tunnel-mimic` نصب می‌شود؛ تونل‌های Camouflage با همین هستهٔ مستقل و سرویس جداگانه اجرا می‌شوند.
-راهنمای اتصال از SOCKS محلی `127.0.0.1` در [راهنمای x-ui(docs/x-ui.md) آمده است.
+راهنمای اتصال از SOCKS محلی `127.0.0.1` در [راهنمای x-ui](docs/x-ui.md) آمده است.
 ```sh
 bash scripts/build.sh
 sudo bash scripts/install.sh

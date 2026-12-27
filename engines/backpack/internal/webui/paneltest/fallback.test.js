@@ -16,9 +16,9 @@ test('legacy invalid chain stays visible but offers no new invalid values',()=>{
 });
 test('real edit screen uses backend matrix, excludes direct and fails closed on failed settings read',()=>{
  const src=readFileSync(new URL('../panel/js/views/edit.js', import.meta.url),'utf8');
- assert.match(src,/availableFallbacks\(settings, primary.value, selected\)/);
- assert.match(src,/!direct && \(fallbackCapable\(settings, t\)/);
- assert.match(src,/wireFallback\(root, settings\)/);
- assert.match(src,/settings = await api.tunnelSettings\(name\);[\s\S]{0,220}catch \(e\) \{ oops\(e\); close\(\); return; \}/);
- assert.doesNotMatch(src,/const fallbackTransports = \[/);
+ assert.match(src,/availableFallbacks\(\s*settings\s*,\s*primary\.value\s*,\s*selected\s*\)/);
+ assert.match(src,/!direct\s*&&\s*\(\s*fallbackCapable\(\s*settings\s*,\s*t\s*\)/);
+ assert.match(src,/wireFallback\(\s*root\s*,\s*settings\s*\)/);
+ assert.match(src,/settings\s*=\s*await\s+api\.tunnelSettings\(\s*name\s*\);[\s\S]{0,220}catch\s*\(\s*e\s*\)\s*\{\s*oops\(e\);\s*close\(\);\s*return;\s*\}/);
+ assert.doesNotMatch(src,/const\s+fallbackTransports\s*=\s*\[/);
 });

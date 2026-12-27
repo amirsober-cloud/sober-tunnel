@@ -57,18 +57,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/amirsober-cloud/sober-tunnel
 و مدیریت می‌شود. فرم‌های اصلی، Persona، توکن pairing، تست اتصال و سرعت و
 تنظیمات آمادهٔ x-ui در پنل قرار دارند. ابزار native هم با نام
 `sober-tunnel-mimic` نصب می‌شود؛ تونل‌های Camouflage با همین هستهٔ مستقل و سرویس جداگانه اجرا می‌شوند.
-راهنمای اتصال از SOCKS محلی `127.0.0.1` در [راهنمای x-ui](docs/x-ui.md) آمده است.
-
-## v0.4.0 migration
-
-Upgrade both PCK endpoints together. Camouflage TCP continuation is optional and
-disabled by default; enable it only after both ends are upgraded. See the
-[migration notes](docs/v2-integration.md) and [validation report](docs/validation-v0.4.0.md).
-
-## Build and install
-
-Requires Go 1.26.12 or newer. Production management requires Linux + systemd. Source builds also require a C compiler, flex and bison; the build verifies and statically links pinned libpcap. Published binaries need no compiler or libpcap installation.
-
+راهنمای اتصال از SOCKS محلی `127.0.0.1` در [راهنمای x-ui(docs/x-ui.md) آمده است.
 ```sh
 bash scripts/build.sh
 sudo bash scripts/install.sh

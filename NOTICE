@@ -16,4 +16,9 @@ code; it does not relicense either upstream component. New integration
 code under engines/soberlinkpack is AGPL-3.0; under engines/camouflage it is GPL-3.0.
 See those licenses for distribution and corresponding-source requirements.
 
-Upstream source snapshots and local changes: engines/README.md.
+Upstream source snapshots:
+- BackPack: 9d58f8449ac04705b2b47f4869dc9f6db0e034af
+- Hedioum-Pool-Tunnel: b0f237f45adff84492a894cc19097e51121c72c8
+- Selected BackPack v2.2.0 fixes: 01256adbb7d218b1de40f5e3cca0905a45aaeacb
+
+Local integration and changes: engines/README.md.

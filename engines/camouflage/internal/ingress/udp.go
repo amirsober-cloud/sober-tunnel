@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	udpBufSize      = 64 * 1024 // max datagram we read from the local SOCKS client
-	udpQueueDepth   = 256       // bounded outbound queue; drop when full (UDP tolerates loss)
-	maxUDPv4Payload = 65507     // IPv4 UDP socket payload, excluding IP and UDP headers
+	udpBufSize       = 64 * 1024 // max datagram we read from the local SOCKS client
+	udpQueueDepth    = 256       // bounded outbound queue; drop when full (UDP tolerates loss)
+	udpReplyReuseMax = 8 * 1024  // retain common replies, not jumbo buffers
+	maxUDPv4Payload  = 65507     // IPv4 UDP socket payload, excluding IP and UDP headers
 )
 
 // handleUDPAssociate implements SOCKS5 UDP ASSOCIATE. It opens a localhost relay
@@ -133,6 +134,7 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 	go func() {
 		defer closeAll()
 		var rx tunproto.DatagramBuffer
+		var replyScratch []byte
 		for {
 			addr, payload, err := rx.Read(stream)
 			if err != nil {
@@ -142,7 +144,10 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 			if ca == nil {
 				continue // haven't seen the client's source address yet
 			}
-			packet := tunproto.BuildSocksUDPHeader(addr, payload)
+			packet := tunproto.BuildSocksUDPHeaderInto(replyScratch, addr, payload)
+			if cap(packet) <= udpReplyReuseMax {
+				replyScratch = packet
+			}
 			// A datagram received at the egress may not fit when its SOCKS
 			// address header is added. Drop just that datagram, not the relay.
 			if len(packet) > maxUDPv4Payload {

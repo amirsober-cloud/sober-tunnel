@@ -306,9 +306,20 @@ func ParseSocksUDPHeader(b []byte) (Addr, int, error) {
 // BuildSocksUDPHeader writes a SOCKS5 UDP reply header for addr into a new slice
 // and appends payload, ready to send to the local SOCKS client.
 func BuildSocksUDPHeader(addr Addr, payload []byte) []byte {
-	out := make([]byte, 3+addr.encodedLen()+len(payload))
-	// RSV(2)=0, FRAG(1)=0 already zero.
-	n := addr.encode(out[3:])
-	copy(out[3+n:], payload)
-	return out
+	return BuildSocksUDPHeaderInto(nil, addr, payload)
+}
+
+// BuildSocksUDPHeaderInto reuses destination storage when possible. The result
+// is valid until dst is reused; dst must not alias payload or addr.IP.
+func BuildSocksUDPHeaderInto(dst []byte, addr Addr, payload []byte) []byte {
+	size := 3 + addr.encodedLen() + len(payload)
+	if cap(dst) < size {
+		dst = make([]byte, size)
+	} else {
+		dst = dst[:size]
+	}
+	clear(dst[:3]) // RSV and FRAG must be zero even on reuse.
+	n := addr.encode(dst[3:])
+	copy(dst[3+n:], payload)
+	return dst
 }

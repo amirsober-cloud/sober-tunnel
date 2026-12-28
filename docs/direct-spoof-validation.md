@@ -22,6 +22,30 @@ Actions retains the logs as dedicated Direct Spoof evidence. This baseline does 
 establish field availability or immunity to network filtering, and does not
 exercise every packet profile, sustained load, or UDP application flow.
 
+## Host prerequisite report (no network traffic)
+
+Run `python3 scripts/check-direct-host.py --json` on each authorized Linux host
+in the execution context intended for the tunnel. Python 3 is only needed for
+this standalone diagnostic, not the tunnel runtime. It reads effective
+capabilities of its own process and checks the metadata and access permissions
+of /dev/net/tun. It does not open a TUN device, create sockets, enumerate IPs,
+change network settings, or send traffic. No secrets or addresses are printed.
+
+- Exit 0: reported local prerequisites are present, **not** a working path.
+- Exit 2: one or more local prerequisites are missing or inaccessible.
+- Exit 3: unsupported platform or inconclusive local result.
+
+The diagnostic never grants capabilities, changes provider policy, creates
+interfaces or adjusts firewall rules. A successful result does not verify
+actual TUN creation or a service sandbox; root in a different context is
+not proof that the service has the same permissions. Provider authorization
+and the actual end-to-end route are separate, unverified gates. Do not
+assume a provider permits non-assigned addresses. Use only owned or explicitly
+authorized source addresses and endpoints for any later paired test.
+
+References: [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html)
+and [Linux process capabilities](https://man7.org/linux/man-pages/man7/capabilities.7.html).
+
 ## Later gates (not enabled by this test-only change)
 
 1. Complete test coverage: two-way payloads, UDP, MTU, key mismatch, repeated

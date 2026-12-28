@@ -182,6 +182,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y iproute2 iptables iputils-ping netcat-openbsd bc
           chmod +x build/sober-tunnel
+      - name: Test read-only Direct host prerequisite reporting
+        run: python3 scripts/test-check-direct-host.py
       - name: Validate existing Direct Spoof with restart, delay and loss
         run: bash scripts/check-direct-spoof.sh
       - uses: actions/upload-artifact@v4

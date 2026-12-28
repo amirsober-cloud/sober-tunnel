@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v1.0.0"]
+    tags: ["v1.0.1"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v1.0.0
+        default: v1.0.1
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.0 introduces consistent product branding: the first engine source and module are now SoberLinkPack; Camouflage retains its name. Installed binaries, service names, config paths, keys, certificates, and wire compatibility identifiers remain stable. Existing setup-link exports remain compatible with v0.5.8 peers; new readers also accept the branded soberlinkpack:// alias. Original licenses and source attribution remain intact. Migration validation exercises mixed-version connections, real systemd upgrade and rollback, and byte-identical persisted files and active/stopped service state. Sustained Camouflage load and authentication, replay and admission race tests are included. Back up before upgrading and test a single pair first; daemon restarts may interrupt existing connections."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.1 improves connection recovery without changing wire protocols or existing configuration defaults. Camouflage now briefly waits for normal TCP pool refill when no live pipe is available, and reports SOCKS errors accurately when TCP or UDP stream admission fails. UDP stays fail-fast. SoberLinkPack warns when small mux stream windows may limit throughput on high-latency paths; existing settings are unchanged. In isolated binary validation of complete pipe loss, the corrected build completed all 24 fresh SOCKS requests compared with none on v1.0.0, with recovery around 1.85 seconds. Resource optimization experiments are not included. Security, authentication, mixed-version compatibility and rollback are regression tested. Back up before upgrading and test one pair first; daemon restarts can interrupt existing connections. Real internet performance varies."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

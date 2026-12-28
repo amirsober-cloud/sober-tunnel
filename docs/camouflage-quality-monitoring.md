@@ -4,8 +4,7 @@ This phase separates **local service availability**, **new-stream pool admission
 and **carrier observations**. It does not change config defaults, authentication,
 wire framing, socket selection policy, dial pacing, packet padding, retry timing,
 or existing stream behavior. No probes or test flows are added to the live
-network. Current production v1.0.1 remains unchanged until separately validated
-and released.
+network. This change was developed and validated from v1.0.1 for release v1.0.2.
 
 ## What is published
 

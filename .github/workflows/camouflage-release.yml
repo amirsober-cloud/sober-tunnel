@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v1.0.1"]
+    tags: ["v1.0.2"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v1.0.1
+        default: v1.0.2
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.1 improves connection recovery without changing wire protocols or existing configuration defaults. Camouflage now briefly waits for normal TCP pool refill when no live pipe is available, and reports SOCKS errors accurately when TCP or UDP stream admission fails. UDP stays fail-fast. SoberLinkPack warns when small mux stream windows may limit throughput on high-latency paths; existing settings are unchanged. In isolated binary validation of complete pipe loss, the corrected build completed all 24 fresh SOCKS requests compared with none on v1.0.0, with recovery around 1.85 seconds. Resource optimization experiments are not included. Security, authentication, mixed-version compatibility and rollback are regression tested. Back up before upgrading and test one pair first; daemon restarts can interrupt existing connections. Real internet performance varies."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.2 adds passive Camouflage quality monitoring to the management panel, overview and existing Telegram bot. TCP and UDP sub-pool availability, admissions, observed outages and recovery durations are reported separately; fresh carrier RTT, RTT variation and TCP retransmission observations are displayed when available. Missing or stale measurements remain unknown. Telegram warnings distinguish sustained pool outages and weak TCP observations. No extra network probes, per-packet instrumentation, wire protocol changes or configuration-default changes are introduced. The tested candidate preserved all 24 new-stream recoveries after complete pipe loss and recorded all three observed TCP and UDP recovery episodes in isolated validation. Carrier RTT is not application latency, and TCP retransmissions are not packet-loss percentage. Both engines, security, mixed-version compatibility and rollback are regression tested. Back up before upgrading and test one pair first; daemon restarts can interrupt existing connections. Real internet performance varies."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

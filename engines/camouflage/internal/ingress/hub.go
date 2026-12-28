@@ -157,11 +157,8 @@ func handleClientTraffic(localConn net.Conn, nodeAlias string, hubManager *pool.
 
 	switch cmd {
 	case cmdConnect:
-		// Reply success (BND 0.0.0.0:0) and pipe the TCP stream.
-		if err := sendSocksReply(localConn, repSuccess, net.IPv4zero, 0); err != nil {
-			return
-		}
-		_ = localConn.SetDeadline(time.Time{}) // drop the handshake deadline for the tunnel
+		// The local handshake is complete. The pool may be briefly refilling.
+		_ = localConn.SetDeadline(time.Time{})
 		handleTCPConnect(localConn, dst, nodeAlias, hubManager)
 	case cmdUDPAssociate:
 		handleUDPAssociate(localConn, nodeAlias, hubManager)
@@ -176,11 +173,19 @@ func handleTCPConnect(localConn net.Conn, targetDest, nodeAlias string, hubManag
 	// Request a multiplexed logical stream from the TCP sub-pool.
 	stream, err := hubManager.GetStreamTCP(nodeAlias)
 	if err != nil {
-		// Pool temporarily exhausted or dead: drop; X-UI/Xray core retries.
+		// Never report SOCKS success when no local tunnel stream was available.
+		_ = localConn.SetWriteDeadline(time.Now().Add(handshakeTimeout))
+		_ = sendSocksReply(localConn, repGeneralFailure, net.IPv4zero, 0)
 		slog.Debug("tcp pool unavailable, dropping connection", "node", nodeAlias, "err", err)
 		return
 	}
 	defer stream.Close()
+	// This confirms the local stream allocation, not the remote target dial.
+	_ = localConn.SetWriteDeadline(time.Now().Add(handshakeTimeout))
+	if err := sendSocksReply(localConn, repSuccess, net.IPv4zero, 0); err != nil {
+		return
+	}
+	_ = localConn.SetWriteDeadline(time.Time{})
 
 	// Announce the stream as a TCP CONNECT and inject the target address:
 	// [StreamTCP][u16 len][target]

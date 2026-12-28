@@ -35,21 +35,30 @@ func handleUDPAssociate(ctrlConn net.Conn, nodeAlias string, hubManager *pool.Hu
 	}
 	defer relay.Close()
 
-	localPort := uint16(relay.LocalAddr().(*net.UDPAddr).Port)
-	if err := sendSocksReply(ctrlConn, repSuccess, net.IPv4(127, 0, 0, 1), localPort); err != nil {
-		return
+	// A UDP association must have a tunnel stream before advertising a local
+	// relay address. Otherwise the application gets success and loses its
+	// first datagrams immediately. Keep UDP admission fail-fast, not queued.
+	fail := func() {
+		_ = ctrlConn.SetWriteDeadline(time.Now().Add(handshakeTimeout))
+		_ = sendSocksReply(ctrlConn, repGeneralFailure, net.IPv4zero, 0)
 	}
-	_ = ctrlConn.SetDeadline(time.Time{}) // control conn now stays open for the association's lifetime
-
-	// 2. Open a UDP tunnel stream on the dedicated UDP sub-pool.
 	stream, err := hubManager.GetStreamUDP(nodeAlias)
 	if err != nil {
+		fail()
 		return
 	}
 	defer stream.Close()
 	if err := tunproto.WriteUDPHeader(stream); err != nil {
+		fail()
 		return
 	}
+
+	localPort := uint16(relay.LocalAddr().(*net.UDPAddr).Port)
+	_ = ctrlConn.SetWriteDeadline(time.Now().Add(handshakeTimeout))
+	if err := sendSocksReply(ctrlConn, repSuccess, net.IPv4(127, 0, 0, 1), localPort); err != nil {
+		return
+	}
+	_ = ctrlConn.SetDeadline(time.Time{}) // control conn stays open for association lifetime
 
 	// 3. Relay datagrams both ways until teardown.
 	relayUDP(ctrlConn, relay, stream)

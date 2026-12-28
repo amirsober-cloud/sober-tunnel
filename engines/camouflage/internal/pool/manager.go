@@ -78,6 +78,8 @@ type NodePool struct {
 	mu             sync.RWMutex
 	currentMbps    atomic.Uint64 // math.Float64bits of the pool's total, for the dashboard
 	wake           chan struct{}
+	streamReady    chan struct{} // closed and replaced on admission, guarded by mu
+	waitingStreams int           // bounded waiters during a completely empty TCP pool
 	shutdown       chan struct{}
 	gate           *dialGate    // shared with the server's other sub-pool (gate.go)
 	adaptive       bool         // see adaptive.go
@@ -133,6 +135,7 @@ func newNodePool(cfg config.ForeignNode, label string, minConns, maxConns int, d
 		lifecycle:      lifecycle,
 		sessions:       make([]*YamuxSession, 0, maxConns),
 		wake:           make(chan struct{}, 1),
+		streamReady:    make(chan struct{}),
 		shutdown:       make(chan struct{}),
 		gate:           gate,
 		adaptive:       lost != nil,
@@ -224,7 +227,7 @@ func (hm *HubManager) GetStreamTCP(nodeAlias string) (net.Conn, error) {
 	if np.resume {
 		return np.resumeCapability.Dial(np.tcp.getStreamLeastLoaded)
 	}
-	return np.tcp.getStreamLeastLoaded()
+	return np.tcp.getStreamAfterRefill()
 }
 
 // GetStreamUDP returns a least-loaded stream on the node's dedicated UDP sub-pool.
@@ -249,16 +252,82 @@ func (hm *HubManager) lookup(nodeAlias string) (*nodePools, error) {
 // openTries bounds how many pipes one new stream tries.
 const openTries = 3
 
+// The ordinary TCP pool refills after a coalesced two-second wakeup. Avoid
+// reporting a spurious local connection failure during that brief window.
+// Waiting never starts a dial or alters the admission gate, and is bounded
+// per pool, so an extended outage cannot turn into an unbounded queue.
+const (
+	streamRefillWait = 4 * time.Second
+	maxRefillWaiters = 128
+)
+
+func (np *NodePool) getStreamAfterRefill() (net.Conn, error) {
+	return np.getStream(streamRefillWait)
+}
+
 // getStreamLeastLoaded routes the new logical stream to the active physical connection
 // that suits it best (see pick). The stream is opened outside the lock: a pipe whose
 // send buffer is full blocks there, and must not hold up streams on the other pipes. A
 // pipe that cannot open it (closed meanwhile, or at yamux's stream limit) is skipped and
 // the next best tried.
 func (np *NodePool) getStreamLeastLoaded() (net.Conn, error) {
+	return np.getStream(0)
+}
+
+// The active-state counter can include a just-closed pipe until the watchdog
+// prunes it. A request arriving in that window must see the pool as empty.
+func (np *NodePool) hasLiveStreamPipeLocked() bool {
+	for _, s := range np.sessions {
+		if s.IsActive() && !s.IsClosed() {
+			return true
+		}
+	}
+	return false
+}
+
+func (np *NodePool) getStream(refillWait time.Duration) (net.Conn, error) {
 	var tried []*YamuxSession
+	var timer *time.Timer
+	var deadline time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		np.mu.Lock()
+		if np.stopped() {
+			np.mu.Unlock()
+			return nil, errors.New("connection pool stopped")
+		}
 		best := np.pick(tried)
+		if best == nil && refillWait > 0 && np.streamReady != nil && np.minConnections > 0 &&
+			!np.hasLiveStreamPipeLocked() && np.waitingStreams < maxRefillWaiters &&
+			(deadline.IsZero() || time.Now().Before(deadline)) {
+			// A broadcast channel avoids a timer poll or one wakeup per client.
+			// Read it under the admission lock to avoid missing a fresh pipe.
+			ready := np.streamReady
+			np.waitingStreams++
+			np.mu.Unlock()
+			if timer == nil {
+				deadline = time.Now().Add(refillWait)
+				timer = time.NewTimer(refillWait)
+			}
+			var awakened bool
+			select {
+			case <-ready:
+				awakened = true
+			case <-timer.C:
+			case <-np.shutdown:
+			}
+			np.mu.Lock()
+			np.waitingStreams--
+			np.mu.Unlock()
+			if awakened && time.Now().Before(deadline) {
+				continue
+			}
+			return nil, errors.New("no active connections available in the pool")
+		}
 		if best != nil {
 			best.pendingOpens.Add(1)
 		}
@@ -591,6 +660,10 @@ func (np *NodePool) dialFor(old *YamuxSession) bool {
 			wrappedSession.Close() // at the cap with nothing to evict (fail-safe; can't happen while active < max)
 		default:
 			np.sessions = append(np.sessions, wrappedSession)
+			if np.streamReady != nil {
+				close(np.streamReady)
+				np.streamReady = make(chan struct{})
+			}
 			if np.wake != nil && !np.adaptive {
 				go np.watchClose(rawYamuxSession)
 			}

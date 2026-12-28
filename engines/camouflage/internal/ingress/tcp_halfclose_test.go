@@ -77,6 +77,11 @@ func TestOrdinaryTCPRelayPreservesReplyAfterClientFIN(t *testing.T) {
 	defer relay.Close()
 	done := make(chan struct{})
 	go func() { defer close(done); defer relay.Close(); handleTCPConnect(relay, "example.com:80", "test", hm) }()
+	client.SetReadDeadline(time.Now().Add(time.Second))
+	var reply [10]byte
+	if _, err := io.ReadFull(client, reply[:]); err != nil || reply[0] != 5 || reply[1] != repSuccess {
+		t.Fatalf("SOCKS reply: %x, %v", reply, err)
+	}
 	if _, err := client.Write([]byte("request")); err != nil {
 		t.Fatal(err)
 	}

@@ -193,6 +193,7 @@ func applyDefaults(cfg *config.Config) {
 	}
 
 	warnUnusedStreamBuffer(cfg)
+	warnSmallMuxStreamBuffer(cfg)
 	warnIgnoredProxyProtocol(cfg)
 }
 
@@ -660,5 +661,34 @@ func warnUnusedStreamBuffer(cfg *config.Config) {
 	}
 	if cfg.Client.MaxStreamBuffer > 0 && cfg.Client.MuxVersion == 1 && cfg.Client.RemoteAddr != "" {
 		logger.Warn(unusedStreamBufferWarning)
+	}
+}
+
+// A small receive window can cap a single flow long before link capacity, even
+// when the tunnel is connected and no packets are lost. Warn only on carriers
+// that can use mux v2; never silently change a legacy file or peer setting.
+func smallMuxStreamBuffer(transport config.TransportType, version, size int) bool {
+	if size <= 0 || size > defaultMaxStreamBuffer {
+		return false
+	}
+	switch transport {
+	case config.TCPMUX:
+		return version == network.MuxVersionAuto || version == 2
+	case config.WSMUX, config.WSSMUX:
+		return version == 2
+	default:
+		return false
+	}
+}
+
+func warnSmallMuxStreamBuffer(cfg *config.Config) {
+	warn := func(side string, transport config.TransportType, size int) {
+		logger.Warnf("%s %s: mux v2 stream window %d bytes may limit throughput on high-RTT paths (about %.1f Mbit/s per stream at 100 ms). Review the matching settings on both peers or the existing Turbo preset; configuration was not changed", side, transport, size, float64(size)*8/0.1/1e6)
+	}
+	if cfg.Server.BindAddr != "" && smallMuxStreamBuffer(cfg.Server.Transport, cfg.Server.MuxVersion, cfg.Server.MaxStreamBuffer) {
+		warn("server", cfg.Server.Transport, cfg.Server.MaxStreamBuffer)
+	}
+	if cfg.Client.RemoteAddr != "" && smallMuxStreamBuffer(cfg.Client.Transport, cfg.Client.MuxVersion, cfg.Client.MaxStreamBuffer) {
+		warn("client", cfg.Client.Transport, cfg.Client.MaxStreamBuffer)
 	}
 }

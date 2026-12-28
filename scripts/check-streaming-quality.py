@@ -7,10 +7,14 @@ BLOCK=random.Random(20261228).randbytes(65536)
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads=True; allow_reuse_address=True; request_queue_size=256
 
-def exact(c,n,verify=False):
+def exact(c,n,verify=False,deadline=None):
     out=bytearray() if not verify else None
     offset=0
     while n:
+        if deadline is not None:
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise TimeoutError('segment wall-clock deadline')
+            c.settimeout(min(8,remaining))
         b=c.recv(min(n,65536))
         if not b: raise OSError('EOF')
         if verify:
@@ -36,16 +40,18 @@ class Origin(socketserver.BaseRequestHandler):
 def freeport():
     with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
-def sockconnect(port,cam=False):
-    c=socket.create_connection(('127.0.0.1',port),timeout=6);c.settimeout(8)
+def sockconnect(port,cam=False,deadline=None):
+    timeout=6 if deadline is None else min(6,deadline-time.monotonic())
+    if timeout<=0:raise TimeoutError('segment wall-clock deadline')
+    c=socket.create_connection(('127.0.0.1',port),timeout=timeout);c.settimeout(8)
     try:
         if cam:
             c.sendall(b'\x05\x01\x00')
-            if exact(c,2)!=b'\x05\x00':raise OSError('SOCKS negotiation failed')
+            if exact(c,2,deadline=deadline)!=b'\x05\x00':raise OSError('SOCKS negotiation failed')
             c.sendall(b'\x05\x01\x00\x01'+socket.inet_aton('198.51.100.10')+struct.pack('>H',CAM_DEST_PORT))
-            v,st,_,at=exact(c,4)
+            v,st,_,at=exact(c,4,deadline=deadline)
             if v!=5 or st:raise OSError(f'SOCKS failure {st}')
-            exact(c,exact(c,1)[0] if at==3 else {1:4,4:16}[at]);exact(c,2)
+            exact(c,exact(c,1,deadline=deadline)[0] if at==3 else {1:4,4:16}[at],deadline=deadline);exact(c,2,deadline=deadline)
         return c
     except BaseException:
         c.close();raise
@@ -62,7 +68,11 @@ class KernelLink:
     def tc(self,*args):subprocess.run(['tc',*args],check=True,stdout=subprocess.DEVNULL)
     def apply(self,blackout=False):
         p=self.prof;delay=str(p['rtt']/2)+'ms';jitter=str(p['jitter']/2)+'ms';loss='100%' if blackout else str(p['loss'])+'%'
-        self.tc('qdisc','change','dev','lo','parent','1:3','handle','30:','netem','limit','4096','delay',delay,jitter,'distribution','normal','loss',loss,'rate',str(p['mbps'])+'mbit')
+        delay_args=['delay',delay]
+        if p['jitter']:delay_args += [jitter,'distribution','normal']
+        self.tc('qdisc','change','dev','lo','parent','1:3','handle','30:','netem','limit','4096',*delay_args,'loss',loss,'rate',str(p['mbps'])+'mbit')
+    def stats(self):
+        return json.loads(subprocess.check_output(['tc','-s','-j','qdisc','show','dev','lo']))
     def configure(self,p):
         self.finish()
         with self.lock:self.prof=p;self.fault=None;self.blackout_started=False;self.apply()
@@ -100,7 +110,7 @@ def sample(ps):
             if l.startswith('VmRSS:'):rss+=int(l.split()[1])/1024
     return rss,cpu
 
-def worker(port,cam,mbit,segments):
+def worker(port,cam,mbit,segments,hard_deadline=False):
     c=None;lat=[];stalls=[];buffer=0;start=time.monotonic();last=start;started=False;startup=None;retries=0;errors=[];received=0
     try:
         for i in range(segments):
@@ -111,8 +121,12 @@ def worker(port,cam,mbit,segments):
             for attempt in range(40):
                 if time.monotonic()-t0>20:break
                 try:
-                    if c is None:c=sockconnect(port,cam)
-                    c.sendall(struct.pack('>II',size,0));exact(c,size,True);ok=True;break
+                    if c is None:c=sockconnect(port,cam,t0+20 if hard_deadline else None)
+                    if hard_deadline:
+                        remaining=t0+20-time.monotonic()
+                        if remaining<=0:raise TimeoutError('segment wall-clock deadline')
+                        c.settimeout(min(8,remaining))
+                    c.sendall(struct.pack('>II',size,0));exact(c,size,True,t0+20 if hard_deadline else None);ok=True;break
                 except (OSError,AssertionError) as e:
                     retries+=1;errors.append(str(e)[:120])
                     if c:c.close();c=None
@@ -131,28 +145,34 @@ def worker(port,cam,mbit,segments):
         if c:c.close()
     return {'mbit':mbit,'segments':len(lat),'lat':lat,'startup_s':startup,'stalls':stalls,'retries':retries,'errors':errors,'received':received}
 
-def run_case(port,cam,prof,ps,proxy):
-    proxy.configure(prof);t0=time.monotonic();samples=[sample(ps)];cg_samples=[cgroup_sample()]
+def run_case(port,cam,prof,ps,proxy,diagnostic=False,preconfigured=False):
+    if not preconfigured:proxy.configure(prof)
+    qstart=proxy.stats() if diagnostic else None
+    t0=time.monotonic();samples=[sample(ps)];cg_samples=[cgroup_sample()]
     rates=prof['rates'];segments=prof['segments'];kill=None
     if prof.get('disconnect') or prof.get('pause'):
         kill=threading.Timer(4,proxy.disconnect);kill.daemon=True;kill.start()
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(rates)) as ex:
-            jobs=[ex.submit(worker,port,cam,rate,segments) for rate in rates]
+            jobs=[ex.submit(worker,port,cam,rate,segments,diagnostic) for rate in rates]
             while not all(x.done() for x in jobs):time.sleep(.5);samples.append(sample(ps));cg_samples.append(cgroup_sample())
             rows=[x.result() for x in jobs]
     finally:
         if kill:kill.cancel()
+        qend=proxy.stats() if diagnostic else None
         proxy.finish()
     if (prof.get('pause') or prof.get('disconnect')) and not proxy.blackout_started:raise RuntimeError('blackout was not applied')
     elapsed=time.monotonic()-t0;lat=sorted(x for row in rows for x in row['lat']);st=[x for row in rows for x in row['stalls']];rss=[x[0] for x in samples];starts=[row['startup_s'] for row in rows if row['startup_s'] is not None]
-    return {'profile':prof['name'],'rtt_configured_ms':prof['rtt'],'jitter_configured_ms':prof['jitter'],'netem_loss_pct':prof['loss'],'streams':len(rates),'segments_expected':segments*len(rates),'segments_ok':sum(r['segments'] for r in rows),'retry_events':sum(r['retries'] for r in rows),'stall_events':len(st),'stall_s':round(sum(st),3),'max_stall_s':round(max(st,default=0),3),'players_started':len(starts),'startup_max_s':round(max(starts),3) if starts else None,'max_segment_ms':round(max(lat),2) if lat else None,'p95_segment_ms':round(lat[int(.95*(len(lat)-1))],2) if lat else None,'p99_segment_ms':round(lat[int(.99*(len(lat)-1))],2) if lat else None,'download_mbps':round(sum(r['received'] for r in rows)*8/1e6/elapsed,2),'rss_median_mib':round(statistics.median(rss),2),'rss_peak_mib':round(max(rss),2),'cgroup_current_peak_mib':round(max(int(x['memory.current']) for x in cg_samples)/1048576,2),'cgroup_socket_peak_mib':round(max((int(x['socket_memory'].split()[1]) for x in cg_samples if x['socket_memory'].startswith('sock ')),default=0)/1048576,3),'cpu_pct_one_core':round(100*(samples[-1][1]-samples[0][1])/elapsed,2),'per_stream':[{k:v for k,v in r.items() if k!='lat'} for r in rows]}
+    return {'profile':prof['name'],'netem_before':qstart,'netem_after':qend,'rtt_configured_ms':prof['rtt'],'jitter_configured_ms':prof['jitter'],'netem_loss_pct':prof['loss'],'streams':len(rates),'segments_expected':segments*len(rates),'segments_ok':sum(r['segments'] for r in rows),'retry_events':sum(r['retries'] for r in rows),'stall_events':len(st),'stall_s':round(sum(st),3),'max_stall_s':round(max(st,default=0),3),'players_started':len(starts),'startup_max_s':round(max(starts),3) if starts else None,'max_segment_ms':round(max(lat),2) if lat else None,'p95_segment_ms':round(lat[int(.95*(len(lat)-1))],2) if lat else None,'p99_segment_ms':round(lat[int(.99*(len(lat)-1))],2) if lat else None,'download_mbps':round(sum(r['received'] for r in rows)*8/1e6/elapsed,2),'rss_median_mib':round(statistics.median(rss),2),'rss_peak_mib':round(max(rss),2),'cgroup_current_peak_mib':round(max(int(x['memory.current']) for x in cg_samples)/1048576,2),'cgroup_socket_peak_mib':round(max((int(x['socket_memory'].split()[1]) for x in cg_samples if x['socket_memory'].startswith('sock ')),default=0)/1048576,3),'cpu_pct_one_core':round(100*(samples[-1][1]-samples[0][1])/elapsed,2),'per_stream':[{k:v for k,v in r.items() if k!='lat'} for r in rows]}
 
 PROFILES=[{'name':'healthy','rtt':50,'jitter':3,'loss':0,'mbps':100,'rates':[5,20],'segments':8},{'name':'moderate','rtt':150,'jitter':20,'loss':1,'mbps':100,'rates':[5,20,5,20],'segments':8},{'name':'severe','rtt':300,'jitter':40,'loss':5,'mbps':100,'rates':[5,20],'segments':8},{'name':'pause','rtt':150,'jitter':15,'loss':1,'mbps':100,'rates':[5,20,5,20],'segments':10,'pause':True},{'name':'outage5s','rtt':100,'jitter':10,'loss':0,'mbps':100,'rates':[5,20],'segments':10,'disconnect':True},{'name':'concurrency','rtt':50,'jitter':5,'loss':0,'mbps':100,'rates':[2]*32,'segments':6,'memory_reserve_mib':640}]
 
-def run(build,engine,profiles,binroot):
+def run(build,engine,profiles,binroot,diagnostic=False,mux_profile="default",repetition=0):
     global CAM_DEST_PORT
-    cam=engine=='cam';base=binroot/build;env={**os.environ,'GOMAXPROCS':'2','GOMEMLIMIT':'64MiB'}
+    cam=engine=='cam';base=binroot/build;env={**os.environ,'GOMAXPROCS':'2'}
+    if diagnostic:env.pop('GOMEMLIMIT',None)
+    else:env['GOMEMLIMIT']='64MiB'
+    if diagnostic and len(profiles)!=1:raise ValueError('one fresh profile per diagnostic run')
     with tempfile.TemporaryDirectory() as work:
         d=pathlib.Path(work);ps=[];logs=[];link=None
         origin=Server(('198.51.100.10' if cam else '127.0.0.1',0),Origin)
@@ -166,6 +186,10 @@ def run(build,engine,profiles,binroot):
         def spawn(binary,args):
             f=open(d/f'p{len(ps)}.log','wb');logs.append(f);ps.append(subprocess.Popen([str(binary),*args],cwd=work,env=env,stdout=f,stderr=subprocess.STDOUT))
         try:
+            if diagnostic:
+                # Impair the path before any handshake; never reuse sessions
+                # between profiles or introduce an abrupt RTT step after warmup.
+                link=KernelLink(tunnel,protocol);link.configure(profiles[0])
             if cam:
                 foreign=d/'foreign.json';hub=d/'hub.json'
                 decoy=freeport()
@@ -177,8 +201,14 @@ def run(build,engine,profiles,binroot):
                 srv=d/'server.toml';cli=d/'client.toml'
                 srv.write_text(f'[server]\nbind_addr="127.0.0.1:{tunnel}"\ntransport="{engine}"\ntoken="{TOKEN}"\nports=["{entry}=127.0.0.1:{origin.server_address[1]}"]\nlog_level="error"\nskip_optz=true\n')
                 cli.write_text(f'[client]\nremote_addr="127.0.0.1:{tunnel}"\ntransport="{engine}"\ntoken="{TOKEN}"\nlog_level="error"\nskip_optz=true\n')
+                if mux_profile=='turbo-mux':
+                    # Existing wizard Turbo mux fields only, identical at both
+                    # ends. This is a separate fixture, never a default change.
+                    extra='mux_session=8\nmux_version=2\nmux_framesize=32768\nmux_recievebuffer=16777216\nmux_streambuffer=2097152\nnodelay=true\n'
+                    for f in (srv,cli):
+                        with f.open('a') as stream:stream.write(extra)
                 spawn(base/'sober-tunnel',['-c',str(srv)]);time.sleep(.5);spawn(base/'sober-tunnel',['-c',str(cli)])
-            # Verify exact transfer prior to installing impairment.
+            # Readiness transfer: before impairment in original mode, after impairment in diagnostic mode.
             deadline=time.monotonic()+30
             while True:
                 try:
@@ -187,18 +217,19 @@ def run(build,engine,profiles,binroot):
                 except (OSError,AssertionError):
                     if time.monotonic()>deadline:raise
                     time.sleep(.3)
-            link=KernelLink(tunnel,protocol);rows=[]
+            if link is None:link=KernelLink(tunnel,protocol)
+            rows=[]
             for prof in profiles:
                 reserve=None
                 try:
                     if prof.get('memory_reserve_mib'):
                         reserve=subprocess.Popen([sys.executable,'-c','import sys,time; a=bytearray(int(sys.argv[1])*1048576); a[::4096]=bytes([1])*(len(a)//4096); print("READY",flush=True); time.sleep(300)',str(prof['memory_reserve_mib'])],stdout=subprocess.PIPE,text=True)
                         if reserve.stdout.readline().strip()!='READY':raise RuntimeError('memory pressure fixture failed')
-                    row=run_case(entry,cam,prof,ps,link)
+                    row=run_case(entry,cam,prof,ps,link,diagnostic,diagnostic)
                     if reserve and reserve.poll() is not None:raise RuntimeError('memory pressure fixture exited')
                 finally:
                     if reserve:reserve.terminate();reserve.wait(timeout=5)
-                row['memory_reserve_mib']=prof.get('memory_reserve_mib',0);row.update({'engine':engine,'build':build,'scope':'real binary pair, outer '+('UDP' if protocol==17 else 'TCP')+' netem'});print(json.dumps(row),flush=True);rows.append(row);time.sleep(.5)
+                row['memory_reserve_mib']=prof.get('memory_reserve_mib',0);row.update({'engine':engine,'build':build,'diagnostic':diagnostic,'mux_profile':mux_profile,'repetition':repetition,'scope':'real binary pair, outer '+('UDP' if protocol==17 else 'TCP')+' netem'});print(json.dumps(row),flush=True);rows.append(row);time.sleep(.5)
             return rows
         except Exception:
             for p in d.glob('*.log'):print(p.name,p.read_text(errors='replace')[-2000:],flush=True)
@@ -222,16 +253,56 @@ def cgroup_sample():
     values['socket_memory']=next((line for line in (p/'memory.stat').read_text().splitlines() if line.startswith('sock ')),'unavailable')
     return values
 
+def direct_control(prof):
+    # TCP origin only; a calibration, not a proof of datagram-carrier capacity.
+    with Server(('127.0.0.1',0),Origin) as origin:
+        threading.Thread(target=origin.serve_forever,daemon=True).start()
+        port=origin.server_address[1];link=KernelLink(port,6)
+        try:
+            row=run_case(port,False,prof,[],link,diagnostic=True)
+            row['build']='direct';row['scope']='direct TCP control, no tunnel';print(json.dumps(row),flush=True);return row
+        finally:
+            try:link.close()
+            finally:origin.shutdown()
+
+
+def run_diagnostics(engine,binroot):
+    clean=dict(PROFILES[0],name='clean',rtt=0,jitter=0,loss=0)
+    stable=dict(PROFILES[0],name='stable50',jitter=0,loss=0)
+    # Original 50/150/300ms workloads and the clean/zero-jitter controls.
+    # All original quality gates are kept; these are additional measurements.
+    tests=[clean,stable,*PROFILES[:3]]
+    all_rows=[]
+    for prof in tests:
+        all_rows.append(direct_control(prof))
+        order=('base','new','new','base') if prof['name'] in ('healthy','moderate','severe') else ('base','new')
+        for repetition,build in enumerate(order):
+            try:all_rows+=run(build,engine,[prof],binroot,True,'default',repetition)
+            except (OSError,RuntimeError,subprocess.CalledProcessError) as exc:
+                print(json.dumps({'profile':prof['name'],'build':build,'engine':engine,'diagnostic':True,'repetition':repetition,'setup_failed':str(exc)}),flush=True)
+                all_rows.append({'profile':prof['name'],'setup_failed':True})
+        # Re-test the known 64 KiB vs the existing wider mux fixture, not a
+        # proposed change to live servers. Original failure still visible.
+        if engine=='tcpmux' and prof['name'] in ('stable50','moderate'):
+            for repetition,build in enumerate(('base','new','new','base')):
+                try:all_rows+=run(build,engine,[prof],binroot,True,'turbo-mux',repetition)
+                except (OSError,RuntimeError,subprocess.CalledProcessError) as exc:
+                    print(json.dumps({'profile':prof['name'],'build':build,'engine':engine,'mux_profile':'turbo-mux','setup_failed':str(exc)}),flush=True)
+                    all_rows.append({'profile':prof['name'],'setup_failed':True})
+    return all_rows
+
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('binroot',type=pathlib.Path);ap.add_argument('--engine',choices=['tcp','tcpmux','quic','kcp','cam'],required=True);ap.add_argument('--isolated-netns',action='store_true',required=True);ap.add_argument('--cases',nargs='+',default=[p['name'] for p in PROFILES]);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('binroot',type=pathlib.Path);ap.add_argument('--engine',choices=['tcp','tcpmux','quic','kcp','cam'],required=True);ap.add_argument('--isolated-netns',action='store_true',required=True);ap.add_argument('--cases',nargs='+',default=[p['name'] for p in PROFILES]);ap.add_argument('--diagnostic',action='store_true');a=ap.parse_args()
     verify_namespace();before=cgroup_sample();print('CGROUP_BEFORE',json.dumps(before),flush=True)
     if not before['memory.max'].isdigit() or int(before['memory.max'])>1073741824:raise SystemExit('requires 1 GiB cgroup memory limit')
     profiles=[p for p in PROFILES if p['name'] in a.cases];rows=[]
-    for build in ('base','new'):rows+=run(build,a.engine,profiles,a.binroot.resolve())
+    if a.diagnostic:rows=run_diagnostics(a.engine,a.binroot.resolve())
+    else:
+        for build in ('base','new'):rows+=run(build,a.engine,profiles,a.binroot.resolve())
     after=cgroup_sample();print('CGROUP_AFTER',json.dumps(after),flush=True)
     events=lambda v:dict(line.split() for line in v['memory.events'].splitlines())
     if int(events(after).get('oom_kill','0'))>int(events(before).get('oom_kill','0')):raise SystemExit('cgroup OOM kill observed')
     # Severe-condition stalling is a measured outcome, not automatically a code failure.
     # A byte mismatch raises immediately. Never approve incomplete delivery silently.
-    if any(r['segments_ok']!=r['segments_expected'] for r in rows):raise SystemExit('incomplete media segments: inspect comparative results')
-    if any(r['profile']=='healthy' and (r['stall_events'] or r['retry_events']) for r in rows):raise SystemExit('healthy-path quality failure: inspect results')
+    if any(r.get('setup_failed') or r['segments_ok']!=r['segments_expected'] for r in rows):raise SystemExit('incomplete media segments: inspect comparative results')
+    if any(r['profile'] in ('healthy','clean','stable50') and (r['stall_events'] or r['retry_events']) for r in rows):raise SystemExit('healthy-path quality failure: inspect results')

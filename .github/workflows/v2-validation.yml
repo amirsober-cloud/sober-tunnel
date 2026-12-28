@@ -314,13 +314,13 @@ jobs:
 
   streaming-quality:
     # This job is intentionally manual and restricted to disposable hosted runners.
-    if: github.event_name == 'workflow_dispatch' && (inputs.branding_soak || github.ref_name == 'experiment/resource-phase1')
+    if: github.event_name == 'workflow_dispatch' && (inputs.branding_soak || github.ref_name == 'experiment/resource-phase1' || github.ref_name == 'experiment/streaming-diagnostic')
     strategy:
       fail-fast: false
       matrix:
         engine: [tcp, tcpmux, quic, kcp, cam]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -356,8 +356,12 @@ jobs:
               ip link set lo up
               ip link set lo mtu 1500
               ip address add 198.51.100.10/32 dev lo
-              python3 -u "$1" "$2" --isolated-netns --engine "$3"
-            ' bash "$PWD/scripts/check-streaming-quality.py" "$RUNNER_TEMP/quality-bin" '${{ matrix.engine }}' \
+              if [ "$4" = experiment/streaming-diagnostic ]; then
+                python3 -u "$1" "$2" --isolated-netns --engine "$3" --diagnostic
+              else
+                python3 -u "$1" "$2" --isolated-netns --engine "$3"
+              fi
+            ' bash "$PWD/scripts/check-streaming-quality.py" "$RUNNER_TEMP/quality-bin" '${{ matrix.engine }}' "${GITHUB_REF_NAME}" \
             | tee "$RUNNER_TEMP/stream-quality-${{ matrix.engine }}.jsonl"
       - uses: actions/upload-artifact@v4
         if: always()

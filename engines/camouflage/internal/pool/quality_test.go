@@ -88,7 +88,7 @@ func TestTCPQualityReplacement(t *testing.T) {
 	p := &NodePool{label: "tcp", maxConnections: 1, minConnections: 1, baseLimitMbps: 100, lifecycle: NewLifecyclePolicy("test"), sessions: []*YamuxSession{old}}
 	p.dialer = func() (*yamux.Session, string, error) {
 		<-ready
-		tcpSockets.Store(fresh.session, sampleReader(func() (tcpSample, bool) { return tcpSample{20, 0}, true }))
+		tcpSockets.Store(fresh.session, sampleReader(func() (tcpSample, bool) { return tcpSample{sent: 20}, true }))
 		return fresh.session, "ssh", nil
 	}
 	p.checkTCPQuality(time.Now())
@@ -156,9 +156,9 @@ func TestTCPQualityAdmissionGuards(t *testing.T) {
 				if scenario != "missing" {
 					tcpSockets.Store(fresh.session, sampleReader(func() (tcpSample, bool) {
 						if scenario == "loss" {
-							return tcpSample{30, 2}, true
+							return tcpSample{sent: 30, retrans: 2}, true
 						}
-						return tcpSample{30, 0}, true
+						return tcpSample{sent: 30}, true
 					}))
 				}
 				return fresh.session, "ssh", nil

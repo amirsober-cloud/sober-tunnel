@@ -88,6 +88,12 @@ type NodePool struct {
 	watch          *stallLog    // adaptive TCP pool: logs streams that stand still (stall.go)
 	replacement    replacementPolicy
 	evaluated      time.Time // the last health check; only that check touches it
+	// Monitoring only: no admission/scheduling decision reads these counters.
+	admissionOK, admissionFailed atomic.Uint64
+	hadLive                      bool // all following fields guarded by mu
+	emptySince                   time.Time
+	emptyEpisodes, recoveries    uint64
+	lastRecoveryMS               int64
 }
 
 // UDP sub-pool sizing. UDP rides a SEPARATE set of (still SSH-masked TCP)
@@ -224,10 +230,14 @@ func (hm *HubManager) GetStreamTCP(nodeAlias string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	var stream net.Conn
 	if np.resume {
-		return np.resumeCapability.Dial(np.tcp.getStreamLeastLoaded)
+		stream, err = np.resumeCapability.Dial(np.tcp.getStreamLeastLoaded)
+	} else {
+		stream, err = np.tcp.getStreamAfterRefill()
 	}
-	return np.tcp.getStreamAfterRefill()
+	np.tcp.recordAdmission(err)
+	return stream, err
 }
 
 // GetStreamUDP returns a least-loaded stream on the node's dedicated UDP sub-pool.
@@ -236,7 +246,9 @@ func (hm *HubManager) GetStreamUDP(nodeAlias string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return np.udp.getStreamLeastLoaded()
+	stream, err := np.udp.getStreamLeastLoaded()
+	np.udp.recordAdmission(err)
+	return stream, err
 }
 
 func (hm *HubManager) lookup(nodeAlias string) (*nodePools, error) {
@@ -357,6 +369,9 @@ func (np *NodePool) watchClose(session *yamux.Session) {
 		return
 	case <-session.CloseChan():
 	}
+	np.mu.Lock()
+	np.observeEmptyLocked(time.Now())
+	np.mu.Unlock()
 	select {
 	case np.wake <- struct{}{}:
 	default:
@@ -508,6 +523,7 @@ func (np *NodePool) evaluateHealthAndScale() {
 	}
 
 	np.sessions = retainedSessions
+	np.observeEmptyLocked(now)
 	np.checkTCPQuality(now)
 	np.currentMbps.Store(math.Float64bits(totalPoolMbps))
 	np.mu.Unlock()
@@ -660,6 +676,7 @@ func (np *NodePool) dialFor(old *YamuxSession) bool {
 			wrappedSession.Close() // at the cap with nothing to evict (fail-safe; can't happen while active < max)
 		default:
 			np.sessions = append(np.sessions, wrappedSession)
+			np.observeAdmittedLocked(time.Now())
 			if np.streamReady != nil {
 				close(np.streamReady)
 				np.streamReady = make(chan struct{})

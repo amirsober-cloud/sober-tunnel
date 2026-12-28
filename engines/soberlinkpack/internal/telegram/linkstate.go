@@ -29,6 +29,13 @@ func (e *linkEpisode) observe(reason string, now time.Time) (string, bool) {
 	return reason, true
 }
 
+// Missing observations interrupt the debounce, but never clear a delivered
+// warning without evidence. A subsequent fresh observation starts anew.
+func (e *linkEpisode) unknown() {
+	e.pending = ""
+	e.since = time.Time{}
+}
+
 type repairSample struct {
 	taken               time.Time
 	sent, retries, lost uint64

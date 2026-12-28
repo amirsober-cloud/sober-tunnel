@@ -34,3 +34,20 @@ func TestQualityRequiresFreshTraffic(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownQualityInterruptsPendingButNotActiveWarning(t *testing.T) {
+	var e linkEpisode
+	now := time.Now()
+	e.observe("degraded", now)
+	e.unknown()
+	if _, notify := e.observe("degraded", now.Add(time.Minute)); notify {
+		t.Fatal("unknown interval counted as evidence")
+	}
+	if _, notify := e.observe("degraded", now.Add(2*time.Minute)); !notify {
+		t.Fatal("sustained warning not emitted")
+	}
+	e.unknown()
+	if e.active != "degraded" {
+		t.Fatal("missing data cleared warning")
+	}
+}

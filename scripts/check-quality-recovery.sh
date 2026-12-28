@@ -16,5 +16,5 @@ chmod +x build/sober-tunnel-mimic
 sudo unshare --net -- bash -ec '
   ip link set lo up
   ip address add 198.51.100.10/32 dev lo
-  python3 -u "$1" "$2" "$3" --isolated-netns
+  python3 -u "$1" "$2" "$3" --isolated-netns --verify-telemetry
 ' bash "$PWD/scripts/check-quality-recovery.py" "$RUNNER_TEMP/quality-old" "$PWD/build/sober-tunnel-mimic"

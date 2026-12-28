@@ -48,3 +48,12 @@
 .mimic-chart-line{stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .mimic-chart-times{display:flex;justify-content:space-between;gap:8px;color:var(--mu);font-size:11px;margin:4px 0 10px}
 .mimic-traffic-empty{display:grid;place-items:center;min-height:160px;color:var(--mu);font-size:12px}
+
+.mimic-layout .mimic-quality{margin:18px 0;background:var(--s1);border-color:var(--ln2)}
+.mimic-quality-summary{font-size:13px;font-weight:600;margin:8px 0 16px}
+.mimic-quality-node{margin:12px 0}.mimic-quality-node h4{margin:0 0 6px;overflow-wrap:anywhere}
+.mimic-quality-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.mimic-quality-pool{padding:10px;border:1px solid var(--ln);border-radius:8px;background:var(--s2);min-width:0}
+.mimic-quality-state{margin-inline-start:5px;font-weight:600}.mimic-quality-state.ok{color:#38ae74}.mimic-quality-state.down{color:#e15f63}.mimic-quality-state.warn{color:#daa340}
+.mimic-quality-pool dl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:8px 0;font-size:12px}
+.mimic-quality-pool dt{color:var(--mu)}.mimic-quality-pool dd{margin:0;text-align:end;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

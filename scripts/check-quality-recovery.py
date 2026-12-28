@@ -151,11 +151,36 @@ def compare_rounds(label, proxy, port, target, processes):
     return failures
 
 
+def verify_quality_snapshot(processes):
+    """After the measured burst, wait for the existing periodic local snapshot."""
+    path = pathlib.Path(f"/proc/{processes[1].pid}/cwd/hub.json.traffic.json")
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        try:
+            snapshot = json.loads(path.read_text())
+            q = snapshot["hub"]["quality"]
+            node, = q["nodes"]
+            tcp, udp = node["tcp"], node["udp"]
+            assert tcp["active"] >= 1 and udp["active"] >= 1
+            assert tcp["admission_ok"] >= WORKERS * ROUNDS
+            assert tcp["empty_episodes"] >= ROUNDS
+            assert tcp["recoveries"] >= ROUNDS
+            assert tcp["last_recovery_ms"] >= 0
+            assert q["tcp_unavailable"] == q["udp_unavailable"] == 0
+            assert 0 <= snapshot["timestamp"] - q["taken"] <= 20000
+            print(json.dumps({"quality_snapshot_ok": True, "tcp": tcp, "udp": udp}), flush=True)
+            return
+        except (OSError, KeyError, ValueError, AssertionError, TypeError):
+            time.sleep(.2)
+    raise AssertionError("fresh separate TCP/UDP quality and recovery counters not published")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("baseline")
     parser.add_argument("candidate")
     parser.add_argument("--isolated-netns", action="store_true", required=True)
+    parser.add_argument("--verify-telemetry", action="store_true")
     args = parser.parse_args()
     links = json.loads(subprocess.check_output(["ip", "-j", "link", "show"]))
     if [x["ifname"] for x in links] != ["lo"]:
@@ -169,6 +194,9 @@ def main():
             try:
                 def after_ready(port, target, processes):
                     results[label] = compare_rounds(label, proxy, port, target, processes)
+                    # Only new telemetry builds support this optional assertion.
+                    if label == "candidate" and args.verify_telemetry and results[label] == 0:
+                        verify_quality_snapshot(processes)
                 run_pair(binary, binary, echo.server_address[1], after_ready, relay=proxy)
             finally:
                 if hasattr(proxy, "server"):

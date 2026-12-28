@@ -13,6 +13,7 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/sysutil"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tundev"
 	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tunproto"
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/telemetry"
 )
 
 // StartIranHub initializes the SOCKS5 listeners and dynamically scaling connection
@@ -43,13 +44,28 @@ func StartIranHub(cfg *config.AppConfig) {
 				return
 			case <-ticker.C:
 			}
-			offline := 0
+			now := time.Now()
+			quality := &telemetry.HubQuality{Taken: now.UnixMilli(), Nodes: make([]telemetry.Node, 0, len(cfg.ForeignNodes))}
+			status := &telemetry.HubStatus{Nodes: len(cfg.ForeignNodes), Quality: quality}
 			for _, node := range cfg.ForeignNodes {
-				if hubManager.GetStats(node.Alias).ActiveConns == 0 {
-					offline++
+				view := hubManager.QualitySnapshot(node.Alias, now)
+				quality.Nodes = append(quality.Nodes, view)
+				if view.TCP == nil || view.UDP == nil {
+					status.Offline++ // retain the previous missing-pool behavior
+					continue
 				}
+				if view.TCP.Active+view.UDP.Active == 0 {
+					status.Offline++
+				}
+				if view.TCP.Active == 0 {
+					quality.TCPUnavailable++
+				}
+				if view.UDP.Active == 0 {
+					quality.UDPUnavailable++
+				}
+				quality.FreshWeak += view.TCP.FreshWeak
 			}
-			securestream.PublishHubHealth(len(cfg.ForeignNodes), offline)
+			securestream.PublishHubQuality(status)
 		}
 	}()
 

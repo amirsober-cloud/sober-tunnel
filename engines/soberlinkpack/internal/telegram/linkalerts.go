@@ -69,25 +69,48 @@ func (l *linkAlerts) sample(ctx context.Context, now time.Time, tunnels map[stri
 				continue
 			}
 			present[key] = true
-			switch {
-			case item.Failed:
-				note(key, "systemd service failed")
-			case item.Live == nil || item.Live.AgeMs < 0 || item.Live.AgeMs > 90000:
-				note(key, "live metrics unavailable")
-			case item.Live.Hub != nil && item.Live.Hub.Offline > 0:
-				if item.Live.Hub.Offline == item.Live.Hub.Nodes {
-					note(key, "no connected exit nodes")
-				} else {
-					note(key, "some exit nodes have no active connection")
+			if reason, known := camouflageHealth(item, now); known {
+				// A downgraded engine's aggregate "up" cannot prove a
+				// previously observed individual sub-pool has recovered.
+				splitWarning := false
+				if episode := l.issues[key]; episode != nil {
+					switch episode.active {
+					case "TCP pool unavailable", "UDP pool unavailable", "TCP and UDP pools unavailable", "live quality unavailable":
+						splitWarning = true
+					}
 				}
-			case item.Role != "iran" || item.Live.Hub != nil:
-				note(key, "")
+				if reason == "" && splitWarning && item.Role == "iran" && (item.Live.Hub == nil || item.Live.Hub.Quality == nil) {
+					l.issues[key].unknown()
+				} else {
+					note(key, reason)
+				}
+			}
+			qualityKey := key + " TCP quality"
+			if item.Role == "iran" {
+				// Keep an active warning during stale/idle samples, rather than
+				// claiming recovery without evidence.
+				present[qualityKey] = true
+				known := false
+				if item.Live != nil && item.Live.AgeMs >= -5000 && item.Live.AgeMs <= 90000 && item.Live.Hub != nil {
+					q := item.Live.Hub.Quality
+					if q.Fresh(now, item.Live.Hub.Nodes) {
+						var reason string
+						reason, known = camouflageQuality(q)
+						if known {
+							note(qualityKey, reason)
+						}
+					}
+				}
+				if !known && l.issues[qualityKey] != nil {
+					l.issues[qualityKey].unknown()
+				}
 			}
 		}
 	} else {
 		for key := range l.issues {
 			if strings.HasPrefix(key, "Camouflage ") {
 				present[key] = true
+				l.issues[key].unknown()
 			}
 		}
 	}

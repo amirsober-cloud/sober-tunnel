@@ -21,6 +21,6 @@ func tcpReader(conn *net.TCPConn) sampleReader {
 		if err != nil || sockErr != nil || info == nil || info.State != tcpEstablished {
 			return tcpSample{}, false
 		}
-		return tcpSample{info.Data_segs_out, info.Total_retrans}, true
+		return tcpSample{sent: info.Data_segs_out, retrans: info.Total_retrans, rttUS: info.Rtt, variationUS: info.Rttvar}, true
 	}
 }

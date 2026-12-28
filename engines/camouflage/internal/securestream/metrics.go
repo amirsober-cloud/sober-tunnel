@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync/atomic"
 	"time"
+
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/telemetry"
 )
 
 var sentBytes, receivedBytes atomic.Uint64
@@ -14,15 +16,17 @@ type dailyTransfer struct {
 	Sent     uint64 `json:"sent"`
 	Received uint64 `json:"received"`
 }
-type HubStatus struct {
-	Nodes   int `json:"nodes"`
-	Offline int `json:"offline"`
-}
+type HubStatus = telemetry.HubStatus
 
 var hubStatus atomic.Pointer[HubStatus]
 
 func PublishHubHealth(nodes, offline int) {
 	hubStatus.Store(&HubStatus{Nodes: nodes, Offline: offline})
+}
+
+// PublishHubQuality receives a fresh immutable snapshot from the existing hub scan.
+func PublishHubQuality(status *HubStatus) {
+	hubStatus.Store(status)
 }
 
 type trafficSnapshot struct {

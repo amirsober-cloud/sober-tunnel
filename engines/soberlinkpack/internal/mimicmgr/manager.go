@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/telemetry"
 )
 
 var validName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
@@ -27,10 +29,7 @@ type Manager struct {
 	mu                   sync.Mutex
 }
 
-type HubStatus struct {
-	Nodes   int `json:"nodes"`
-	Offline int `json:"offline"`
-}
+type HubStatus = telemetry.HubStatus
 type LiveCounters struct {
 	Hub       *HubStatus `json:"hub,omitempty"`
 	AgeMs     int64      `json:"ageMs"`

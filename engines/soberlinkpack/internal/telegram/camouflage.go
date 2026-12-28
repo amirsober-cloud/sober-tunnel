@@ -27,7 +27,7 @@ func camouflageScreen(lang string) reply {
 
 	var out strings.Builder
 	out.WriteString(title)
-	const limit = 20
+	const limit = 10 // keep the expanded status within one Telegram message
 	for _, instance := range instances[:min(len(instances), limit)] {
 		state := "Service inactive"
 		if instance.Active {
@@ -42,6 +42,9 @@ func camouflageScreen(lang string) reply {
 		if err == nil && json.Unmarshal(data, &traffic) == nil && traffic.Timestamp > 0 {
 			fmt.Fprintf(&out, "\n%s · %s / %s", esc(tr(lang, "Sent / received")),
 				sysstat.HumanBytes(traffic.Sent), sysstat.HumanBytes(traffic.Received))
+		}
+		if quality := camouflageQualityText(instance, time.Now(), lang); quality != "" {
+			out.WriteString("\n" + quality)
 		}
 	}
 	if len(instances) > limit {

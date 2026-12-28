@@ -104,6 +104,9 @@ try {
   assert(await evaluate(`(()=>{const n=JSON.parse(document.querySelector('#mimic-config').value).foreign_nodes[0];return n.socks_bind==='127.0.0.1'&&n.local_socks_port===11081&&n.endpoints[0].target==='203.0.113.10:18443';})()`),'Pairing preview mismatch');
   await evaluate("location.hash='/tunnels/camouflage?name=test-hub';true");
   await until("document.querySelector('#mimic-name').value==='test-hub' && !document.querySelector('#mimic-xui').disabled");
+  await until("document.querySelector('#mimic-quality-content')?.textContent.includes('TCP unavailable nodes') && document.querySelector('#mimic-quality-content')?.textContent.includes('UDP unavailable nodes')");
+  assert(await evaluate("document.querySelector('#mimic-quality-content').textContent.includes('Carrier RTT / variation')"),'Passive quality view missing');
+
   await evaluate("document.querySelector('#mimic-xui').click();true");
   await until("document.querySelector('#mimic-xui-output').textContent.includes('outbounds')");
   assert(await evaluate("JSON.parse(document.querySelector('#mimic-xui-output').textContent).outbounds[0].settings.servers[0].port===11081"),'x-ui browser export port mismatch');

@@ -19,7 +19,7 @@ func TrackTCP(session *yamux.Session, conn *net.TCPConn) {
 	}
 }
 
-type tcpSample struct{ sent, retrans uint32 }
+type tcpSample struct{ sent, retrans, rttUS, variationUS uint32 }
 type sampleReader func() (tcpSample, bool)
 
 type tcpQuality struct {
@@ -28,6 +28,10 @@ type tcpQuality struct {
 	initialized, weak, retired, successor bool
 	bad, good                             int
 	attempts                              int
+	// Passive telemetry uses the very same samples as the existing quality policy.
+	rttAt, retransAt          time.Time
+	rttUS, variationUS        uint32
+	retransSent, retransCount uint64
 }
 
 // Judge only substantial outbound samples. Missing counters, a reset or
@@ -39,6 +43,15 @@ func (q *tcpQuality) observe() {
 	sample, ok := q.read()
 	prev, valid := q.last, q.initialized
 	q.last, q.initialized = sample, ok
+	// RTT is the kernel's smoothed carrier RTT and variation, not application
+	// latency. Only refresh on outbound progress; stale/idle data is unknown.
+	if !ok || !valid || sample.sent < prev.sent || sample.retrans < prev.retrans {
+		q.rttAt, q.retransAt = time.Time{}, time.Time{}
+	} else if sample.sent > prev.sent && sample.rttUS > 0 {
+		q.rttAt = time.Now()
+		q.rttUS, q.variationUS = sample.rttUS, sample.variationUS
+	}
+	q.retransAt = time.Time{}
 	if !ok || !valid || sample.sent < prev.sent || sample.retrans < prev.retrans || sample.sent-prev.sent < 128 {
 		q.bad, q.good = 0, 0
 		if !ok {
@@ -47,6 +60,8 @@ func (q *tcpQuality) observe() {
 		return
 	}
 	sent, retries := uint64(sample.sent-prev.sent), uint64(sample.retrans-prev.retrans)
+	q.retransAt = time.Now()
+	q.retransSent, q.retransCount = sent, retries
 	switch {
 	case retries*100 >= sent*10:
 		q.good = 0

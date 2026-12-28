@@ -25,6 +25,7 @@ import { svg } from '../lib/icons.js';
 import { isUp, isOffline } from '../lib/tstate.js';
 import { bytes } from '../lib/format.js';
 import { formatMB, readFleetTraffic, trafficChart } from '../lib/mimic-traffic.js';
+import { overviewQuality } from '../lib/mimic-quality.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { go } from '../router.js';
@@ -349,6 +350,7 @@ export function overview(ctx) {
       <section class="tk" id="ovRoutes" hidden></section>
       <section class="tk ov-cam-traffic" id="ovCamTraffic" hidden>
         <div class="ov-cam-head"><a href="#/camouflage">Camouflage traffic →</a><span id="ovCamRate" class="mimic-traffic-status">Waiting for Camouflage traffic…</span></div>
+        <p id="ovCamQuality" class="mimic-traffic-status"></p>
         <div class="mimic-traffic-cards">
           <div class="mimic-received"><span>↓ Received</span><strong id="ovCamRxRate">—</strong><small id="ovCamRxTotal">—</small></div>
           <div class="mimic-sent"><span>↑ Sent</span><strong id="ovCamTxRate">—</strong><small id="ovCamTxTotal">—</small></div>
@@ -451,6 +453,7 @@ export function overview(ctx) {
     el('ovCamTraffic').hidden = !cam.total && !cam.sent && !cam.received;
     camTraffic=readFleetTraffic(camTraffic,state.error?null:state.stats);
     const rate=camTraffic.samples.at(-1);
+    el('ovCamQuality').textContent=overviewQuality(state.error?null:cam.quality);
     el('ovCamRate').textContent=state.error?'Metrics unavailable':`${cam.running||0}/${cam.total||0} Camouflage cores running`;
     for(const [id,key] of [['Rx','received'],['Tx','sent']]){
       el('ovCam'+id+'Rate').textContent=rate?formatMB(rate[key])+' MB/s':cam.running?'—':'0.00 MB/s';

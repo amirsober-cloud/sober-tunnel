@@ -8,6 +8,10 @@ on:
         description: "Run extended matched Camouflage load and security tests"
         type: boolean
         default: false
+      quality_recovery:
+        description: "Compare complete pipe loss against pinned v1.0.0 baseline"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -313,8 +317,8 @@ jobs:
         run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/soberlinkpack/internal/utils/acceptloop
 
   quality-recovery:
-    # Experiment only: compare exact production v1.0.0 with the candidate.
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'fix/quality-recovery'
+    # Isolated comparison against the known-bad exact v1.0.0 baseline.
+    if: github.event_name == 'workflow_dispatch' && (inputs.quality_recovery || inputs.branding_soak || github.ref_name == 'fix/quality-recovery')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 12

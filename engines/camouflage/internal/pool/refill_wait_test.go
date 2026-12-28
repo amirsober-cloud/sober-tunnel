@@ -54,6 +54,10 @@ func TestTCPStreamWaitsForNormalWatchdogRefill(t *testing.T) {
 	if elapsed < time.Second || elapsed > streamRefillWait+time.Second {
 		t.Fatalf("unexpected refill wait: %s", elapsed)
 	}
+	view := hm.QualitySnapshot("wake", time.Now())
+	if view.TCP.AdmissionOK != 1 || view.TCP.Recoveries != 1 || view.TCP.LastRecoveryMS == nil || *view.TCP.LastRecoveryMS < 1000 {
+		t.Fatalf("normal watchdog recovery missing from telemetry: %+v", view.TCP)
+	}
 }
 
 func TestRefillWaitBoundAndShutdown(t *testing.T) {

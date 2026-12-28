@@ -3,6 +3,7 @@ import * as api from '../api.js';
 import { go } from '../router.js';
 import { savedFlags, pairingFlags } from '../lib/mimic-form.js';
 import { formatMB, readTraffic, trafficChart } from '../lib/mimic-traffic.js';
+import { readQuality, qualityHTML } from '../lib/mimic-quality.js';
 
 const labels = {
   'setup-foreign': 'Create foreign exit', 'setup-iran': 'Create Iran hub',
@@ -36,7 +37,7 @@ export function mimicView(ctx) {
       <label><input id="mimic-rollback" type="checkbox"> Remove a new service and its configuration if the first start fails</label>
       <div class="mimic-actions"><button id="mimic-save">Validate and save</button><button id="mimic-preflight">Preflight checks</button><button data-mimic-action="start">Start</button><button data-mimic-action="stop">Stop</button><button data-mimic-action="restart">Restart</button><button id="mimic-logs">Logs</button><button data-mimic-action="delete">Delete</button></div>
       <p id="mimic-result" role="status" aria-live="polite"></p><pre id="mimic-output" tabindex="0"></pre><button id="mimic-copy">Copy result</button>
-      <section class="mimic-traffic"><h3>Camouflage traffic</h3><p id="mimic-traffic-status" class="mimic-traffic-status">Select an instance to view traffic.</p><div class="mimic-traffic-cards"><div class="mimic-received"><span>↓ Received</span><strong id="mimic-rx-rate">—</strong><small id="mimic-rx-total">—</small></div><div class="mimic-sent"><span>↑ Sent</span><strong id="mimic-tx-rate">—</strong><small id="mimic-tx-total">—</small></div></div><div class="mimic-chart-caption"><span><i class="mimic-received-dot"></i>Received</span><span><i class="mimic-sent-dot"></i>Sent</span><span>MB/s</span></div><div id="mimic-traffic-chart"></div><small>Recent 2 minutes · 1 MB = 1,048,576 bytes (as in tunnel totals)</small></section><section><h3>Diagnostics</h3><p>Tests run on the selected server and use the saved configuration. A completed run may contain failed checks; read each result.</p><label>Diagnostic<select id="mimic-diagnostic"></select></label><div id="mimic-test-fields" class="mimic-fields"></div><button id="mimic-run">Run diagnostic</button><p id="mimic-job" role="status"></p><pre id="mimic-test-output" tabindex="0"></pre></section>
+      <section class="mimic-traffic"><h3>Camouflage traffic</h3><p id="mimic-traffic-status" class="mimic-traffic-status">Select an instance to view traffic.</p><div class="mimic-traffic-cards"><div class="mimic-received"><span>↓ Received</span><strong id="mimic-rx-rate">—</strong><small id="mimic-rx-total">—</small></div><div class="mimic-sent"><span>↑ Sent</span><strong id="mimic-tx-rate">—</strong><small id="mimic-tx-total">—</small></div></div><div class="mimic-chart-caption"><span><i class="mimic-received-dot"></i>Received</span><span><i class="mimic-sent-dot"></i>Sent</span><span>MB/s</span></div><div id="mimic-traffic-chart"></div><small>Recent 2 minutes · 1 MB = 1,048,576 bytes (as in tunnel totals)</small></section><section class="mimic-quality"><h3>Connection quality</h3><div id="mimic-quality-content"></div></section><section><h3>Diagnostics</h3><p>Tests run on the selected server and use the saved configuration. A completed run may contain failed checks; read each result.</p><label>Diagnostic<select id="mimic-diagnostic"></select></label><div id="mimic-test-fields" class="mimic-fields"></div><button id="mimic-run">Run diagnostic</button><p id="mimic-job" role="status"></p><pre id="mimic-test-output" tabindex="0"></pre></section>
       <section><h3>Connect x-ui / 3x-ui</h3><p>On the Iran hub, add a SOCKS outbound to 127.0.0.1 and this node’s SOCKS port. Route the chosen inbound tags to that outbound, keeping domestic/direct rules ahead of it. Use remote DNS / AsIs. Both processes must share the same network namespace; Docker bridge containers have their own 127.0.0.1.</p><button id="mimic-xui">Generate x-ui settings</button><label>Xray settings format<select id="mimic-xui-format"><option value="legacy_outbound">3x-ui / servers[]</option><option value="modern_outbound">Current Xray / address + port</option></select></label><pre id="mimic-xui-output" tabindex="0"></pre><button id="mimic-xui-copy">Copy x-ui settings</button></section>
       <details><summary>Host operations</summary><p>These apply to the selected server. Review ports before changing OpenSSH. Start the instance before selecting Open ports. New iptables rules are scoped to this instance and withdrawn on stop. Approve ports again after editing the configuration. UFW, firewalld and unrelated rules are separate. Each action requires its own confirmation.</p><button data-host="move-ssh">Move OpenSSH to saved decoy port</button><button data-host="open-firewall">Open saved exit listen ports</button><button data-host="bbr">Enable BBR</button></details>
     </section></div></section>`;
@@ -148,6 +149,13 @@ function operation(command) {
       get('mimic-'+id+'-total').textContent=data?'Total: '+formatMB(data[key])+' MB':'—';
     }
     get('mimic-traffic-chart').innerHTML=data?trafficChart(trafficState.samples):'';
+    const quality = qualityHTML(readQuality(data), esc);
+    const qualityNode = get('mimic-quality-content');
+    // Retain the DOM during repeated one-second traffic snapshots.
+    if (qualityNode._renderedQuality !== quality) {
+      qualityNode.innerHTML = quality;
+      qualityNode._renderedQuality = quality;
+    }
   }
   function resetTraffic(status) {
     clearTimeout(trafficTimer);

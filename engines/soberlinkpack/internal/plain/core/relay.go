@@ -67,9 +67,7 @@ func transferData(from net.Conn, to net.Conn, logger *logrus.Logger, usage *web.
 		}
 
 		if r > 0 {
-			if logger.IsLevelEnabled(logrus.TraceLevel) {
-				logger.Tracef("read data: %d bytes, written data: %d bytes", r, totalWritten)
-			}
+			logger.Tracef("read data: %d bytes, written data: %d bytes", r, totalWritten)
 			if sniffer {
 				usage.AddOrUpdatePort(remotePort, uint64(totalWritten))
 			}

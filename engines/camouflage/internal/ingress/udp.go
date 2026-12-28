@@ -3,6 +3,7 @@ package ingress
 import (
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,7 +61,7 @@ func handleUDPAssociate(ctrlConn net.Conn, nodeAlias string, hubManager *pool.Hu
 // stream, tearing down when the control conn or the stream closes. Extracted for
 // testability (the tunnel stream can be any net.Conn).
 func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
-	var clientAddr atomic.Pointer[net.UDPAddr] // learned from the first datagram
+	var clientAddr atomic.Pointer[netip.AddrPort] // learned from the first datagram
 	done := make(chan struct{})
 	var once sync.Once
 	closeAll := func() { once.Do(func() { close(done) }) }
@@ -94,7 +95,7 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 		var pressure udpPressure
 		buf := make([]byte, udpBufSize)
 		for {
-			n, src, err := relay.ReadFromUDP(buf)
+			n, src, err := relay.ReadFromUDPAddrPort(buf)
 			if err != nil {
 				return
 			}
@@ -106,11 +107,12 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 			// connection closes. Other local sockets must not inject traffic or
 			// redirect replies to themselves.
 			if known := clientAddr.Load(); known != nil {
-				if known.AddrPort() != src.AddrPort() {
+				if *known != src {
 					continue
 				}
 			} else {
-				clientAddr.Store(src)
+				pinned := src
+				clientAddr.Store(&pinned)
 			}
 			if reporter != nil {
 				depth := len(sendCh)
@@ -153,7 +155,7 @@ func relayUDP(ctrlConn net.Conn, relay *net.UDPConn, stream net.Conn) {
 			if len(packet) > maxUDPv4Payload {
 				continue
 			}
-			if _, err := relay.WriteToUDP(packet, ca); err != nil {
+			if _, err := relay.WriteToUDPAddrPort(packet, *ca); err != nil {
 				return
 			}
 		}

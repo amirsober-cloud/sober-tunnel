@@ -2,10 +2,11 @@ package ingress
 
 import (
 	"bytes"
-	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tunproto"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/amirsober-cloud/sober-tunnel/engines/camouflage/internal/tunproto"
 )
 
 // Real UDP loopback socket and bidirectional tunnel framing, isolated from WAN.
@@ -83,4 +84,25 @@ func TestUDPReplyReuseAfterJumbo(t *testing.T) {
 			t.Fatalf("packet %d size %d mismatch", i, size)
 		}
 	}
+}
+
+// An invalid first datagram must not take ownership of the association.
+func TestUDPInvalidDatagramDoesNotPinSender(t *testing.T) {
+	client, stranger, tunnel := newUDPRelayPair(t)
+	if _, err := stranger.Write([]byte{0, 0, 1, 1}); err != nil {
+		t.Fatal(err)
+	}
+	tunnel.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	if _, _, err := tunproto.ReadDatagram(tunnel); err == nil {
+		t.Fatal("invalid datagram forwarded")
+	} else if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
+		t.Fatalf("unexpected tunnel error: %v", err)
+	}
+	tunnel.SetReadDeadline(time.Time{})
+	sendUDPTestPacket(t, client, "valid")
+	readTunnelTestPacket(t, tunnel, "valid")
+	if err := tunproto.WriteDatagram(tunnel, regressionTarget, []byte("reply")); err != nil {
+		t.Fatal(err)
+	}
+	assertUDPReply(t, client, "reply")
 }

@@ -55,3 +55,5 @@ and failure/recovery tests on Linux AMD64 and ARM64. Measure both engines on
 matched actual 1–2 GiB hosts at idle and under 1/8/16/32 concurrent flows, with
 throughput, RSS, CPU, kernel TCP memory, p95/p99, loss and reconnect counts.
 No system-wide TCP/sysctl parameters or configuration defaults are changed.
+
+See [phase 2 measurements](resource-phase2-v1.md) for the subsequent evaluation and conservative restoration of the original Plain relay.

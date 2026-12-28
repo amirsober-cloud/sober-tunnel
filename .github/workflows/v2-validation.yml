@@ -311,3 +311,57 @@ jobs:
       - name: Repeat authentication, replay and admission tests with race detector
         if: inputs.branding_soak || github.ref_name == 'experiment/sober-branding'
         run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/soberlinkpack/internal/utils/acceptloop
+
+  streaming-quality:
+    # This job is intentionally manual and restricted to disposable hosted runners.
+    if: github.event_name == 'workflow_dispatch' && (inputs.branding_soak || github.ref_name == 'experiment/resource-phase1')
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [tcp, tcpmux, quic, kcp, cam]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - name: Build exact v1.0.0 and current candidate with identical settings
+        env:
+          CGO_ENABLED: '0'
+          GOAMD64: v1
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin 4d84ed50bbae765b4f0297dfdcd802adb78e9c4f
+          git worktree add --detach "$RUNNER_TEMP/quality-base" FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/quality-base" rev-parse HEAD)" = 4d84ed50bbae765b4f0297dfdcd802adb78e9c4f
+          mkdir -p "$RUNNER_TEMP/quality-bin/base" "$RUNNER_TEMP/quality-bin/new"
+          for build in base new; do
+            src="$GITHUB_WORKSPACE"
+            if [ "$build" = base ]; then src="$RUNNER_TEMP/quality-base"; fi
+            if [ '${{ matrix.engine }}' != cam ]; then
+              (cd "$src/engines/soberlinkpack" && go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/quality-bin/$build/sober-tunnel" .)
+            else
+              (cd "$src/engines/camouflage" && go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/quality-bin/$build/sober-tunnel-mimic" ./cmd/camouflage)
+            fi
+          done
+      - name: Compare synthetic media with kernel delay, loss and memory pressure
+        run: |
+          set -euo pipefail
+          test '${{ runner.environment }}' = github-hosted
+          sudo systemd-run --scope --quiet --collect -p MemoryMax=1G -p MemorySwapMax=0 -p CPUQuota=200% \
+            unshare --net -- bash -ec '
+              ip link set lo up
+              ip link set lo mtu 1500
+              ip address add 198.51.100.10/32 dev lo
+              python3 -u "$1" "$2" --isolated-netns --engine "$3"
+            ' bash "$PWD/scripts/check-streaming-quality.py" "$RUNNER_TEMP/quality-bin" '${{ matrix.engine }}' \
+            | tee "$RUNNER_TEMP/stream-quality-${{ matrix.engine }}.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stream-quality-${{ matrix.engine }}
+          path: ${{ runner.temp }}/stream-quality-${{ matrix.engine }}.jsonl
+          if-no-files-found: warn

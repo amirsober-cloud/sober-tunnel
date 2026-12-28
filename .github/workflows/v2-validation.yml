@@ -163,6 +163,32 @@ jobs:
         with:
           name: raw-carrier-evidence
           path: build/*-live.log
+  direct-spoof-validation:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - name: Prepare disposable Linux runner
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y iproute2 iptables iputils-ping netcat-openbsd bc
+          chmod +x build/sober-tunnel
+      - name: Validate existing Direct Spoof with restart, delay and loss
+        run: bash scripts/check-direct-spoof.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-spoof-evidence
+          path: build/spoof-*-live.log
   compatibility:
     needs: build
     runs-on: ubuntu-latest

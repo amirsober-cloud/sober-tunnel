@@ -122,6 +122,8 @@ jobs:
         run: go test -count 20 -timeout 3m ./engines/soberlinkpack/internal/e2e -run '^TestTransportConcurrentConnections/wsmux$'
       - name: Verify Direct xDi path MTU on a raw ICMP socket
         run: go test -exec sudo -v -count=1 ./engines/soberlinkpack/internal/utils/network -run '^TestDirectXdiSocketEnablesPathMTUProbing$'
+      - name: Repeat managed HTTPS wizard regression tests
+        run: go test -count=20 -timeout 3m ./engines/soberlinkpack/internal/manage -run '^(TestManagedWizardPortsAreDistinct|TestManagedHTTPSWizardProducesValidRoleConfigurations)$'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel

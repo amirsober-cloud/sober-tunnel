@@ -311,3 +311,25 @@ jobs:
       - name: Repeat authentication, replay and admission tests with race detector
         if: inputs.branding_soak || github.ref_name == 'experiment/sober-branding'
         run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/soberlinkpack/internal/utils/acceptloop
+
+  quality-recovery:
+    # Experiment only: compare exact production v1.0.0 with the candidate.
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'fix/quality-recovery'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - name: Compare exact v1.0.0 and candidate after complete pipe loss
+        run: bash scripts/check-quality-recovery.sh

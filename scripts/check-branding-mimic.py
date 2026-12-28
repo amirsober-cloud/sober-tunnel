@@ -48,11 +48,13 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def roundtrip(port, echo_port, payload=PAYLOAD):
-    with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+def roundtrip(port, echo_port, payload=PAYLOAD, timeout=3, on_connect_request=None):
+    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
         sock.sendall(b"\x05\x01\x00")
         assert recv_exact(sock, 2) == b"\x05\x00"
         sock.sendall(b"\x05\x01\x00\x01" + socket.inet_aton(DEST) + struct.pack(">H", echo_port))
+        if on_connect_request is not None:
+            on_connect_request()
         version, result, _, atyp = recv_exact(sock, 4)
         assert version == 5 and result == 0, (version, result)
         if atyp == 3:
@@ -64,12 +66,13 @@ def roundtrip(port, echo_port, payload=PAYLOAD):
         assert recv_exact(sock, len(payload)) == payload
 
 
-def run_pair(egress, ingress, echo_port, after_ready=None):
+def run_pair(egress, ingress, echo_port, after_ready=None, relay=None):
     # Both configs remain the same bytes across execution, including the token.
     with tempfile.TemporaryDirectory(prefix="sober-branding-") as work:
         root = pathlib.Path(work)
         listen, socks, decoy = free_port(), free_port(), free_port()
         assert len({listen, socks, decoy}) == 3
+        endpoint = relay.start(listen, {listen, socks, decoy}) if relay else listen
         foreign, hub = root / "foreign.json", root / "hub.json"
         foreign.write_text(json.dumps({
             "role": "foreign", "auth_token": TOKEN, "egress_ip_mode": "ipv4",
@@ -79,9 +82,9 @@ def run_pair(egress, ingress, echo_port, after_ready=None):
         hub.write_text(json.dumps({
             "role": "iran", "foreign_nodes": [{
                 "alias": "test", "auth_token": TOKEN, "local_socks_port": socks,
-                "socks_bind": "127.0.0.1", "min_connections": 1, "max_connections": 2,
+                "socks_bind": "127.0.0.1", "min_connections": 1, "max_connections": 1 if relay else 2,
                 "bandwidth_limit_mbps": 100, "bandwidth_jitter_mbps": 0,
-                "endpoints": [{"target": f"127.0.0.1:{listen}", "mimic": "tls"}]
+                "endpoints": [{"target": f"127.0.0.1:{endpoint}", "mimic": "tls"}]
             }]
         }))
         original = {p: p.read_bytes() for p in (foreign, hub)}

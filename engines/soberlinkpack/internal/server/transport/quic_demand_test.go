@@ -4,11 +4,11 @@ import (
 	"context"
 	"net"
 	"testing"
+
+	"github.com/quic-go/quic-go"
 )
 
-// A burst of admitted flows must request streams even when no pairing worker
-// is running yet. A full local queue must not create additional demand.
-func TestQUICQueuedDemandDoesNotWaitForPairing(t *testing.T) {
+func TestQUICLegacyDemandIsPaced(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := NewQuicServer(ctx, &QuicConfig{ChannelSize: 128, MaxConnections:129}, quietLogger())
@@ -29,14 +29,32 @@ func TestQUICQueuedDemandDoesNotWaitForPairing(t *testing.T) {
 			t.Fatalf("flow %d refused before the queue filled", i)
 		}
 	}
-	if len(g.reqNewConnChan) != 128 {
-		t.Fatalf("queued 128 flows but requested %d streams", len(g.reqNewConnChan))
+	if len(g.reqNewConnChan) != 0 {
+		t.Fatal("legacy client receives a burst before pairing")
 	}
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
-	if f.admitUDP(a, "127.0.0.1:80") || len(g.reqNewConnChan) != 128 {
+	if f.admitUDP(a, "127.0.0.1:80") || len(g.reqNewConnChan) != 0 {
 		t.Fatal("full local queue generated extra demand")
 	}
-	if s.limits.active.Load() != 128 {t.Fatal("rejected flow leaked a connection slot")}
+	if s.limits.active.Load() != 128 {t.Fatal("rejected flow leaked a slot")}
+}
+
+func TestQUICServerStreamCapabilityIsPeerScoped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g := &quicGen{ctx:ctx}
+	old, next := new(quic.Conn), new(quic.Conn)
+	g.client.Store(old)
+	if peer, _ := g.serverStreamPeer(); peer != nil {t.Fatal("unnegotiated capability")}
+	if !g.enableServerStreams(ctx,old) {t.Fatal("current peer refused")}
+	if peer, _ := g.serverStreamPeer(); peer != old {t.Fatal("capability missing")}
+	g.client.Store(next)
+	if g.enableServerStreams(ctx,old) {t.Fatal("stale capability accepted")}
+	if peer, _ := g.serverStreamPeer(); peer != nil {t.Fatal("capability crossed peers")}
+	dead, stop := context.WithCancel(ctx)
+	stop()
+	if g.enableServerStreams(dead,next) {t.Fatal("ended claim accepted")}
+	if !g.enableServerStreams(ctx,next) {t.Fatal("new explicit capability refused")}
 }

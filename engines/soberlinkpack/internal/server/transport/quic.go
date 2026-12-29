@@ -10,7 +10,6 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/controlwire"
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/metrics"
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/utils"
-	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/utils/handlers"
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/utils/network"
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/web"
 
@@ -37,6 +36,9 @@ type quicGen struct {
 	// on. It carries all of that client's streams, so a data stream from any
 	// other connection belongs to a client that is not seated.
 	client atomic.Pointer[quic.Conn]
+	// A capability belongs only to the current token-bound control claim.
+	serverStreams atomic.Pointer[quic.Conn]
+	serverStreamUsed atomic.Bool
 }
 
 // quicClaim is a control stream that has proved the token, with the
@@ -44,6 +46,7 @@ type quicGen struct {
 type quicClaim struct {
 	ctrl net.Conn
 	conn *quic.Conn
+	bound bool
 }
 
 // QuicTransport is the server side of the QUIC transport. One QUIC connection
@@ -177,6 +180,21 @@ func (s *QuicTransport) seatClient(g *quicGen, claim quicClaim) {
 			loop := s.control(g, ctx, lost)
 			// Bind to this claim even if its goroutine starts after replacement.
 			loop.link = controlwire.Net(claim.ctrl)
+			loop.extension = func(signal byte) bool {
+				if signal != utils.SG_QUICServerStreams || !claim.bound {
+					return false
+				}
+				if g.enableServerStreams(ctx, claim.conn) {
+					// Reply only to a bound client that explicitly offered the
+					// capability. The control writer remains single-owner.
+					if err := loop.link.Send(utils.SG_QUICServerStreams); err != nil {
+						go lost()
+					} else {
+						s.logger.Info("QUIC authenticated server streams enabled")
+					}
+				}
+				return true
+			}
 			loop.run()
 		})
 }
@@ -188,6 +206,8 @@ func (s *QuicTransport) seatClient(g *quicGen, claim quicClaim) {
 func (s *QuicTransport) vacate(g *quicGen) {
 	s.controlChannel.Close()
 	s.controlChannel.Clear()
+	g.serverStreams.Store(nil)
+	g.serverStreamUsed.Store(false)
 	if old := g.client.Swap(nil); old != nil {
 		_ = old.CloseWithError(0, "replaced by a newer connection from the client")
 	}
@@ -456,12 +476,12 @@ func (s *QuicTransport) acceptStream(g *quicGen, conn *quic.Conn, stream *quic.S
 		// rebuild the whole run. See clientSeat.
 		if g.seat.serving() {
 			s.logger.Warn("a new control channel claim arrived; adopting the new client in place")
-			s.seatClient(g, quicClaim{ctrl: wrapped, conn: conn})
+			s.seatClient(g, quicClaim{ctrl: wrapped, conn: conn, bound: bound})
 			return
 		}
 
 		select {
-		case handshake <- quicClaim{ctrl: wrapped, conn: conn}:
+		case handshake <- quicClaim{ctrl: wrapped, conn: conn, bound: bound}:
 		default:
 			s.logger.Warnf("control channel handshake already in progress, discarding duplicate")
 			wrapped.Close()
@@ -474,16 +494,19 @@ func (s *QuicTransport) acceptStream(g *quicGen, conn *quic.Conn, stream *quic.S
 			wrapped.Close()
 			return
 		}
-		// Only the seated client's connection carries its data streams.
-		if c := g.client.Load(); c != nil && c != conn {
-			s.logger.Debugf("data stream from %s on a connection that is no longer the client's, discarding", conn.RemoteAddr())
-			wrapped.Close()
-			return
-		}
-		select {
-		case g.tunnelChannel <- wrapped:
-		default:
-			s.logger.Warnf("tunnel channel is full, discarding data stream from %s", conn.RemoteAddr())
+		// Check and enqueue under the seat lock: a replaced peer must not
+		// repopulate the new client's idle pool after vacate drains it.
+		if !g.seat.admit(g.ctx, func(context.Context) bool {
+			if g.client.Load() != conn {
+				return false
+			}
+			select {
+			case g.tunnelChannel <- wrapped:
+				return true
+			default:
+				return false
+			}
+		}) {
 			wrapped.Close()
 		}
 
@@ -522,9 +545,15 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 				continue
 			}
 
-			// The forwarder already requested one stream when this socket
-			// entered the queue. Only a failed announcement needs another.
+			// New clients explicitly opt in to server-originated streams.
+			// Old clients keep the v1.0.2 paced request path: a burst must
+			// not overflow a legacy client's small idle-stream reservation cap.
+			if peer, ctx := g.serverStreamPeer(); peer != nil {
+				s.pairServerStream(g, ctx, peer, localConn)
+				continue
+			}
 			askStream := requestAlways(g.reqNewConnChan, s.logger)
+			askStream()
 
 			pairing[net.Conn]{
 				ctx: g.ctx, local: localConn, tunnel: g.tunnelChannel,
@@ -537,17 +566,7 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 					return utils.SendBinaryString(st, addr)
 				},
 				discard: func(st net.Conn) { st.Close() },
-				relay: func(st net.Conn, local LocalTCPConn) {
-					go func() {
-						// Free the connection slot once the transfer ends, or
-						// the limit would fill up permanently.
-						defer s.limits.release()
-						handlers.TCPConnectionHandler(g.ctx,
-							s.config.ProxyProtocol && !isUDPFlow(local.conn),
-							local.conn, metrics.CountedConn(st), s.logger,
-							g.usageMonitor, localForwardPort(local.conn), s.config.Sniffer)
-					}()
-				},
+				relay: func(st net.Conn, local LocalTCPConn) { s.relayQUIC(g, st, local) },
 			}.run()
 		}
 	}
@@ -559,9 +578,6 @@ func (s *QuicTransport) forwarder(g *quicGen) portForwarder {
 		ctx: g.ctx, ports: s.config.Ports, acceptUDP: s.config.AcceptUDP,
 		queue: g.localChannel, limits: s.limits, listeners: &s.listeners, log: s.logger,
 		tune:   alwaysNodelay(s.logger),
-		// Request immediately on admission, not after every earlier
-		// socket has paired. This removes a round-trip dependency without
-		// opening extra physical QUIC connections or changing the deadline.
-		queued: requestAlways(g.reqNewConnChan, s.logger),
+		queued: nil,
 	}
 }

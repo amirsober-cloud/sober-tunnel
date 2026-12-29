@@ -178,3 +178,97 @@ func TestANewQUICServerStillAcceptsAnOldClient(t *testing.T) {
 	}
 	_ = net.Conn(control)
 }
+
+// A token-bound client can opt in without opening a single idle data stream.
+// The server must initiate a stream on that very connection, prove itself,
+// and deliver the application bytes without an SG_Chan request round trip.
+func TestQUICServerInitiatesAuthenticatedDataStream(t *testing.T) {
+	backend := startEchoBackend(t)
+	tunnelPort, entryPort := freePort(t), freePort(t)
+	for entryPort == tunnelPort {
+		entryPort = freePort(t)
+	}
+	const token = "quic-native-server-proof-test"
+	startQUICServer(t, tunnelPort, entryPort, backend.addr, token)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	qc, err := network.QUICDial(ctx, fmt.Sprintf("127.0.0.1:%d", tunnelPort), network.QUICSettings{})
+	if err != nil {t.Fatal(err)}
+	defer qc.CloseWithError(0, "")
+	st, err := qc.OpenStreamSync(ctx)
+	if err != nil {t.Fatal(err)}
+	control := network.NewQUICStreamConn(st, qc)
+	proof, err := network.QUICClientProof(qc, token)
+	if err != nil {t.Fatal(err)}
+	if err := utils.SendBinaryTransportString(control, proof, utils.SG_Chan); err != nil {t.Fatal(err)}
+	if err := control.SetReadDeadline(time.Now().Add(5*time.Second)); err != nil {t.Fatal(err)}
+	got, sig, err := utils.ReceiveBinaryTransportString(control)
+	want, proofErr := network.QUICServerProof(qc, token)
+	if err != nil || proofErr != nil || sig != utils.SG_Chan || got != want {
+		t.Fatal("server did not prove its bound token")
+	}
+	if err := utils.SendBinaryByteWithin(control, utils.SG_QUICServerStreams, 5*time.Second); err != nil {t.Fatal(err)}
+	ack,err:=utils.ReceiveBinaryByte(control)
+	if err != nil || ack != utils.SG_QUICServerStreams {t.Fatalf("capability acknowledgement: %d %v",ack,err)}
+	// Wait for the forwarded listener to bind, but never retry an admitted
+	// connection or replay its payload.
+	var local net.Conn
+	until:=time.Now().Add(3*time.Second)
+	for time.Now().Before(until) {
+		local,err=net.DialTimeout("tcp",fmt.Sprintf("127.0.0.1:%d",entryPort),100*time.Millisecond)
+		if err==nil {break}
+		time.Sleep(10*time.Millisecond)
+	}
+	if err != nil || local == nil {t.Fatal("entry listener failed to bind",err)}
+	defer local.Close()
+	_ = local.SetDeadline(time.Now().Add(5*time.Second))
+	payload := []byte("authenticated-server-stream-echo")
+	if _,err:=local.Write(payload);err!=nil {t.Fatal(err)}
+	stream,err:=qc.AcceptStream(ctx)
+	if err!=nil {t.Fatal(err)}
+	data:=network.NewQUICStreamConn(stream,qc)
+	defer data.Close()
+	_ = data.SetDeadline(time.Now().Add(5*time.Second))
+	got,sig,err=utils.ReceiveBinaryTransportString(data)
+	if err!=nil || sig!=utils.SG_TCP || got!=want {t.Fatal("server stream proof failed")}
+	target,err:=utils.ReceiveBinaryString(data)
+	if err!=nil || target!=backend.addr {t.Fatalf("target %q, err %v",target,err)}
+	buf:=make([]byte,len(payload))
+	if _,err:=io.ReadFull(data,buf);err!=nil || !bytes.Equal(buf,payload) {t.Fatalf("data mismatch: %v",err)}
+	if _,err:=data.Write(buf);err!=nil {t.Fatal(err)}
+	if _,err:=io.ReadFull(local,buf);err!=nil || !bytes.Equal(buf,payload) {t.Fatalf("echo mismatch: %v",err)}
+}
+
+// Legacy raw-token clients are supported only in their old direction. Even
+// if one sends the extension byte, it must not receive the new capability.
+func TestQUICLegacyCannotNegotiateServerStreams(t *testing.T) {
+	backend:=startEchoBackend(t)
+	tunnelPort,entryPort:=freePort(t),freePort(t)
+	for entryPort==tunnelPort {entryPort=freePort(t)}
+	const token="legacy-quic-capability-refused"
+	startQUICServer(t,tunnelPort,entryPort,backend.addr,token)
+	ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second)
+	defer cancel()
+	qc,err:=network.QUICDial(ctx,fmt.Sprintf("127.0.0.1:%d",tunnelPort),network.QUICSettings{})
+	if err!=nil {t.Fatal(err)}
+	defer qc.CloseWithError(0,"")
+	st,err:=qc.OpenStreamSync(ctx)
+	if err!=nil {t.Fatal(err)}
+	control:=network.NewQUICStreamConn(st,qc)
+	if err:=utils.SendBinaryTransportString(control,token,utils.SG_Chan);err!=nil {t.Fatal(err)}
+	_ = control.SetReadDeadline(time.Now().Add(5*time.Second))
+	got,sig,err:=utils.ReceiveBinaryTransportString(control)
+	if err!=nil || got!=token || sig!=utils.SG_Chan {t.Fatal("legacy claim did not work")}
+	if err:=utils.SendBinaryByteWithin(control,utils.SG_QUICServerStreams,time.Second);err!=nil {t.Fatal(err)}
+	var local net.Conn
+	until:=time.Now().Add(3*time.Second)
+	for time.Now().Before(until) {
+		local,err=net.DialTimeout("tcp",fmt.Sprintf("127.0.0.1:%d",entryPort),100*time.Millisecond)
+		if err==nil {break}
+		time.Sleep(10*time.Millisecond)
+	}
+	if err!=nil || local==nil {t.Fatal("entry listener failed to bind",err)}
+	defer local.Close()
+	sig,err=utils.ReceiveBinaryByte(control)
+	if err!=nil || sig!=utils.SG_Chan {t.Fatalf("expected legacy stream request; got %d %v",sig,err)}
+}

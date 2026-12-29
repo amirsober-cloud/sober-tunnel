@@ -100,7 +100,7 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 	}
 	builds := []struct{ label, server, client string }{{"baseline", baseline, baseline}, {"candidate", candidate, candidate}}
 	if loss%2 == 1 { builds[0], builds[1] = builds[1], builds[0] }
-	if transport=="quic" && loss==3 {
+	if transport=="quic" {
 		// Rolling upgrades must still work when only one peer is upgraded.
 		builds=append(builds,
 			struct{ label, server, client string }{"mixed-new-server",candidate,baseline},
@@ -157,6 +157,16 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 			t.Logf("MATCHED_CASE label=%s preset=%s channel=%d pool=%d",label,preset,iran.ChannelSize,iran.ConnectionPool)
 			tlsTarget := fmt.Sprintf("127.0.0.1:%d",tlsEntry)
 			run(t,target,label,proto,strconv.Itoa(port),tlsTarget,func(probeLabel string){matchedTLSBurst(t,tlsTarget,probeLabel,tlsConfig)})
+			if transport == "quic" {
+				data,err := os.ReadFile(sl)
+				if err != nil {t.Fatal(err)}
+				enabled := strings.Contains(string(data),"QUIC authenticated server streams enabled")
+				used := strings.Contains(string(data),"QUIC server-originated data stream opened")
+				t.Logf("MATCHED_QUIC_PEER label=%s negotiated=%t used=%t",label,enabled,used)
+				if enabled != (build.label=="candidate") || used != (build.label=="candidate") {
+					t.Errorf("unexpected QUIC negotiation/actual use: %s %t %t",label,enabled,used)
+				}
+			}
 		})
 	}
 }

@@ -45,6 +45,12 @@ const (
 	// travels under this signal. A server older than v2.0.0 does not know it
 	// and closes the connection, which is how the client tells it apart.
 	SG_ChanAuth
+
+	// SG_QUICServerStreams is sent only by a bound, authenticated QUIC
+	// client that can accept server-initiated bidirectional streams.
+	// A capable server echoes it as acknowledgement. Older servers ignore
+	// unknown client control signals. Never send it to an older client.
+	SG_QUICServerStreams
 )
 
 // Why a control handshake was refused. Short, because it crosses the wire on

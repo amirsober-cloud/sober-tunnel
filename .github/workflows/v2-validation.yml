@@ -134,8 +134,8 @@ jobs:
           go test -race -v -count=5 -timeout 3m ./engines/camouflage/internal/ingress -run 'TestProbeEndpoint|TestSessionReadiness'
       - name: Verify WSS demand backpressure and generation cancellation
         run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/client/transport -run '^(TestWSDemand|TestTryGo)'
-      - name: Verify QUIC queued demand before pairing
-        run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/server/transport -run '^TestQUICQueuedDemandDoesNotWaitForPairing$'
+      - name: Verify QUIC legacy pacing, capability and authenticated stream proof
+        run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/server/transport ./engines/soberlinkpack/internal/client/transport ./engines/soberlinkpack/internal/e2e -run '^TestQUIC(LegacyDemandIsPaced|ServerStreamCapabilityIsPeerScoped|ServerStreamProof|ServerInitiatesAuthenticatedDataStream|LegacyCannotNegotiateServerStreams)$'
       - name: Repeat isolated smart standby lifecycle tests
         run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/tunnel/standby
       - name: Validate all engine packages
@@ -190,7 +190,7 @@ jobs:
           ' bash "$PWD/scripts/check-load-netem.py" "$PWD/build/sober-tunnel-mimic"
 
   matched-load-baseline:
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand')
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand' || github.ref_name == 'fix/quic-peer-compatible')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -215,7 +215,7 @@ jobs:
           if-no-files-found: error
 
   matched-load-diagnostic:
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand')
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand' || github.ref_name == 'fix/quic-peer-compatible')
     needs: [build, matched-load-baseline]
     runs-on: ubuntu-24.04
     timeout-minutes: 45

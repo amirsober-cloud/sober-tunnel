@@ -40,6 +40,8 @@ type controlLoop struct {
 	asked func()
 	// echoBeats answers every heartbeat: the websocket servers listen for it.
 	echoBeats bool
+	// extension is set only by a transport that negotiates new signals.
+	extension func(byte) bool
 }
 
 // control builds the loop for the generation that is starting now.
@@ -115,6 +117,9 @@ func (c controlLoop) run() {
 				return
 
 			default:
+				if c.extension != nil && c.extension(signal) {
+					continue
+				}
 				c.log.Errorf("unexpected signal on the control channel: %v", signal)
 				go c.restart()
 				return

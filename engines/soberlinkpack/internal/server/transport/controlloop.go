@@ -38,6 +38,8 @@ type controlLoop struct {
 	// probeRTT sends SG_RTT once the loop starts and logs the round trip
 	// when the client echoes it.
 	probeRTT bool
+	// extension is optional and handles authenticated transport-specific signals.
+	extension func(byte) bool
 	// farewellFlush is how long the goodbye is given to leave before the
 	// channel is closed, for the transports whose write only queues it.
 	farewellFlush time.Duration
@@ -114,6 +116,9 @@ func (c controlLoop) run() {
 					probed = time.Time{}
 				}
 			default:
+				if c.extension != nil && c.extension(signal) {
+					continue
+				}
 				// A client newer than this server may say things this one has
 				// no word for; that is no reason to drop its tunnel.
 				c.log.Warnf("ignoring an unknown control signal %d", signal)

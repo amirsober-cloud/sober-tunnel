@@ -250,9 +250,20 @@ func (c *QuicTransport) channelDialer() {
 			// and ends with its control loop — after the goodbye, which a close
 			// racing it would drop — whether or not a restart follows.
 			loop := c.control()
+			loop.extension = func(signal byte) bool {
+				return signal == utils.SG_QUICServerStreams
+			}
+			// The verified TLS-bound control claim already proved the server.
+			// Only new clients advertise readiness. v1.0.2 servers ignore
+			// this signal and continue to request client-originated streams.
+			c.state.Go(func() { c.acceptServerStreams(conn) })
 			c.state.Go(func() {
+				defer conn.CloseWithError(0, "generation ended")
+				if err := loop.link.Send(utils.SG_QUICServerStreams); err != nil {
+					go loop.restart()
+					return
+				}
 				loop.run()
-				_ = conn.CloseWithError(0, "generation ended")
 			})
 
 			return

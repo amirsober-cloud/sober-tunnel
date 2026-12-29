@@ -12,6 +12,10 @@ on:
         description: "Compare complete pipe loss against pinned v1.0.0 baseline"
         type: boolean
         default: false
+      standby_stress:
+        description: "Run high-load real engine and kernel packet loss lab"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -138,6 +142,49 @@ jobs:
         run: |
           find engines/soberlinkpack/internal/webui/panel/js -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -n1 sh -c 'node --input-type=module --check < "$0"'
           node engines/soberlinkpack/internal/webui/paneltest/mimic-form.test.mjs
+  quality-under-load:
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/smart-fallback-load' || inputs.standby_stress)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [soberlinkpack, camouflage]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - name: Prepare disposable Linux runner
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y iproute2 libpcap-dev
+          chmod +x build/sober-tunnel build/sober-tunnel-mimic
+      - name: SoberLinkPack real paired standby under high load and kernel loss
+        if: matrix.engine == 'soberlinkpack'
+        run: |
+          go test -c -o "$RUNNER_TEMP/standby-stress.test" ./engines/soberlinkpack/internal/manage
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            BACKPACK_CURRENT_BINARY="$1" SOBER_STANDBY_STRESS=isolated "$2" -test.v -test.timeout=22m -test.run "^TestPairedStandbyUnderKernelLoss$"
+          ' bash "$PWD/build/sober-tunnel" "$RUNNER_TEMP/standby-stress.test"
+      - name: Camouflage real pair under high load and kernel loss
+        if: matrix.engine == 'camouflage'
+        run: |
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            ip address add 198.51.100.10/32 dev lo
+            python3 -u "$1" "$2" --isolated-netns
+          ' bash "$PWD/scripts/check-load-netem.py" "$PWD/build/sober-tunnel-mimic"
+
   raw-carriers:
     needs: build
     runs-on: ubuntu-latest

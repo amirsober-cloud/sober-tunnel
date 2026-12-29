@@ -21,6 +21,10 @@ import (
 // Exercise the same edit, renderer, setup link and peer builder the panel uses,
 // then interrupt only the primary UDP path between two real processes.
 func TestPairedStandbySurvivesPrimaryLoss(t *testing.T) {
+	pairedStandby(t, false)
+}
+
+func pairedStandby(t *testing.T, stress bool) {
 	if testing.Short() {
 		t.Skip("starts real engines")
 	}
@@ -165,6 +169,12 @@ func TestPairedStandbySurvivesPrimaryLoss(t *testing.T) {
 		t.Fatal("healthy idle primary rotated to standby")
 	}
 	t.Log("healthy idle primary stayed up for 35s")
+	if stress {
+		standbyStressPath(t, target, "quic")
+		if tcpPaths.Load() != 0 {
+			t.Fatal("partial loss triggered premature standby rotation")
+		}
+	}
 	blocked.Store(true)
 	started := time.Now()
 	if err := awaitTestEcho(target, false, 75*time.Second); err != nil {
@@ -174,6 +184,9 @@ func TestPairedStandbySurvivesPrimaryLoss(t *testing.T) {
 		t.Fatal("recovery did not use WSS TCP path")
 	}
 	t.Logf("same forwarded port recovered byte-exact traffic after %s", time.Since(started).Round(time.Millisecond))
+	if stress {
+		standbyStressPath(t, target, "wss")
+	}
 }
 
 // Regression for the shared probe: a complete-length but corrupt reply is

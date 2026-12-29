@@ -32,6 +32,7 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 	if err != nil || len(ifaces) != 1 || ifaces[0].Name != "lo" { t.Fatal("requires loopback-only netns") }
 	preset := os.Getenv("SOBER_MATCHED_PRESET")
 	if preset == "" { preset = PresetBalance }
+	final := os.Getenv("SOBER_MATCHED_FINAL") == "isolated"
 	if preset != PresetBalance && preset != PresetTurbo { t.Fatal("invalid preset") }
 	transport := os.Getenv("SOBER_MATCHED_TRANSPORT")
 	if transport != "quic" && transport != "wss" { t.Fatal("invalid transport") }
@@ -47,9 +48,9 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 		matchedPortCommand(t, "start", protocol, port, strconv.Itoa(loss))
 		workers := []int{32,64,128}
 		mixed := strings.HasPrefix(label,"mixed-")
-		if mixed { workers = []int{32,64} }
+		if mixed && !final { workers = []int{32,64} }
 		for _, n := range workers { standbyLoad(t, target, label, n) }
-		if loss == 3 && !mixed {
+		if loss == 3 && (!mixed || final) {
 			dial := func()(net.Conn,error){ return net.DialTimeout("tcp",target,8*time.Second) }
 			if transport == "quic" && tlsTarget != "" {
 				for _,workers:=range []int{16,32} {standbySustainedWithDial(t,label,workers,dial,nil)}
@@ -99,7 +100,7 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 		})
 	}
 	builds := []struct{ label, server, client string }{{"baseline", baseline, baseline}, {"candidate", candidate, candidate}}
-	if loss%2 == 1 { builds[0], builds[1] = builds[1], builds[0] }
+	if loss%2 == 1 || (final && loss == 0 && os.Getenv("SOBER_MATCHED_ORDER") == "candidate-first") { builds[0], builds[1] = builds[1], builds[0] }
 	if transport=="quic" {
 		// Rolling upgrades must still work when only one peer is upgraded.
 		builds=append(builds,

@@ -190,7 +190,7 @@ jobs:
           ' bash "$PWD/scripts/check-load-netem.py" "$PWD/build/sober-tunnel-mimic"
 
   matched-load-baseline:
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand' || github.ref_name == 'fix/quic-peer-compatible')
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand' || github.ref_name == 'fix/quic-peer-compatible' || github.ref_name == 'experiment/quic-final-validation')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -282,6 +282,91 @@ jobs:
             export SOBER_MATCHED_LOAD=isolated
             python3 -u "$1" "$2" "$3" --loss "$4"
           ' bash "$PWD/scripts/check-matched-camouflage.py" "$PWD/stable-build/sober-tunnel-mimic" "$PWD/build/sober-tunnel-mimic" "${{ matrix.loss }}"
+
+  quic-final-validation:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'experiment/quic-final-validation'
+    needs: [build, matched-load-baseline]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {route: wss, loss: 3, preset: balance}
+          - {route: quic, loss: 0, preset: balance}
+          - {route: quic, loss: 1, preset: balance}
+          - {route: quic, loss: 3, preset: balance}
+          - {route: quic, loss: 5, preset: balance}
+          - {route: quic, loss: 0, preset: turbo}
+          - {route: quic, loss: 1, preset: turbo}
+          - {route: quic, loss: 3, preset: turbo}
+          - {route: quic, loss: 5, preset: turbo}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: matched-stable-binaries
+          path: stable-build
+      - name: Prepare disposable runner
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y iproute2 libpcap-dev
+          chmod +x build/sober-tunnel build/sober-tunnel-mimic stable-build/sober-tunnel stable-build/sober-tunnel-mimic
+          sha256sum build/sober-tunnel build/sober-tunnel-mimic stable-build/sober-tunnel stable-build/sober-tunnel-mimic
+      - name: Repeat clean throughput; verify both mixed directions at 128
+        shell: bash
+        run: |
+          go test -c -o "$RUNNER_TEMP/matched.test" ./engines/soberlinkpack/internal/manage
+          mkdir -p "$RUNNER_TEMP/quic-final"
+          repetitions=1
+          if [[ "${{ matrix.loss }}" == 0 ]]; then repetitions=3; fi
+          result=0
+          for ((i=1; i<=repetitions; i++)); do
+            order=baseline-first
+            if (( i % 2 == 0 )); then order=candidate-first; fi
+            echo "FINAL_REPETITION run=$i order=$order"
+            set +e
+            sudo unshare --net -- bash -ec '
+              ip link set lo up
+              export SOBER_MATCHED_LOAD=isolated SOBER_MATCHED_FINAL=isolated
+              export SOBER_MATCHED_NETEM_SCRIPT="$1" SOBER_MATCHED_BASELINE="$2" BACKPACK_CURRENT_BINARY="$3"
+              export SOBER_MATCHED_TRANSPORT="$4" SOBER_MATCHED_LOSS="$5" SOBER_MATCHED_PRESET="$7" SOBER_MATCHED_ORDER="$8"
+              "$6" -test.v -test.timeout=35m -test.run "^TestMatchedLoadDiagnostic$"
+            ' bash "$PWD/scripts/quality-netem-port.sh" "$PWD/stable-build/sober-tunnel" "$PWD/build/sober-tunnel" "${{ matrix.route }}" "${{ matrix.loss }}" "$RUNNER_TEMP/matched.test" "${{ matrix.preset }}" "$order" 2>&1 | tee "$RUNNER_TEMP/quic-final/run-$i.log"
+            codes=("${PIPESTATUS[@]}")
+            set -e
+            if (( codes[0] != 0 || codes[1] != 0 )); then result=1; fi
+          done
+          exit "$result"
+      - name: Preserve raw measurements by trial
+        if: always()
+        run: |
+          {
+            echo "## Matched load by trial (completion time, not RTT)"
+            for file in "$RUNNER_TEMP"/quic-final/run-*.log; do
+              test -f "$file" || continue
+              echo "### $(basename "$file")"
+              echo '~~~text'
+              grep -E -- 'STANDBY_LOAD path=|STANDBY_STREAM path=|MATCHED_TLS label=|MATCHED_QUIC_PEER label=|--- FAIL: TestMatchedLoadDiagnostic' "$file" || true
+              echo '~~~'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quic-final-${{ matrix.route }}-${{ matrix.loss }}-${{ matrix.preset }}
+          path: ${{ runner.temp }}/quic-final/*.log
+          if-no-files-found: error
 
   raw-carriers:
     needs: build

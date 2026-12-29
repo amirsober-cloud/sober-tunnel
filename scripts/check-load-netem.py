@@ -33,7 +33,7 @@ def verify_isolated():
         raise SystemExit("refusing impairment outside loopback-only network namespace")
 
 
-def burst(port, target, processes, workers, label):
+def burst(port, target, processes, workers, label, roundtrip=helper.roundtrip):
     latencies, errors = [], []
     began = time.monotonic()
     before = helper.process_sample(processes)
@@ -45,7 +45,7 @@ def burst(port, target, processes, workers, label):
             gate.wait()
             start = time.monotonic()
             try:
-                helper.roundtrip(port, target, payload, timeout=25)
+                roundtrip(port, target, payload, timeout=25)
                 return (time.monotonic() - start) * 1000, None
             except (OSError, AssertionError, KeyError) as err:
                 return None, repr(err)
@@ -97,7 +97,7 @@ def connect_socks(port, target):
         raise
 
 
-def sustained(port, target, processes):
+def sustained(port, target, processes, label="loss3-sustained"):
     workers, segments, size = 64, 30, 32 * 1024
     gate = threading.Barrier(workers + 1, timeout=15)
 
@@ -129,7 +129,7 @@ def sustained(port, target, processes):
     failures = [r[2] for r in results if r[2] is not None]
     ok = sum(r[0] for r in results)
     print(json.dumps({
-        "engine": "Camouflage", "profile": "loss3-sustained",
+        "engine": "Camouflage", "profile": label,
         "streams": workers, "segments_ok": ok, "segments_expected": workers * segments,
         "slow_segments": sum(r[1] for r in results), "failed_streams": len(failures),
         "rss_before_after_mib": [round(before[1], 2), round(after[1], 2)],

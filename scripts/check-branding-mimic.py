@@ -66,7 +66,7 @@ def roundtrip(port, echo_port, payload=PAYLOAD, timeout=3, on_connect_request=No
         assert recv_exact(sock, len(payload)) == payload
 
 
-def run_pair(egress, ingress, echo_port, after_ready=None, relay=None):
+def run_pair(egress, ingress, echo_port, after_ready=None, relay=None, include_outer_port=False):
     # Both configs remain the same bytes across execution, including the token.
     with tempfile.TemporaryDirectory(prefix="sober-branding-") as work:
         root = pathlib.Path(work)
@@ -109,7 +109,10 @@ def run_pair(egress, ingress, echo_port, after_ready=None, relay=None):
                         raise AssertionError("old/new SOCKS traffic did not recover") from error
                     time.sleep(.2)
             if after_ready is not None:
-                after_ready(socks, echo_port, processes)
+                if include_outer_port:
+                    after_ready(socks, echo_port, processes, listen)
+                else:
+                    after_ready(socks, echo_port, processes)
             for p, expected in original.items():
                 assert p.read_bytes() == expected, f"configuration rewritten: {p.name}"
         except Exception:

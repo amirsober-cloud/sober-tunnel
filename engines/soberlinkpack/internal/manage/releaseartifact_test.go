@@ -1,10 +1,13 @@
 package manage
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,5 +58,43 @@ func TestPublishedReleaseSignatureAndArchive(t *testing.T) {
 	}
 	if err := verifyChecksum(path, want); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Verify bytes retrieved through an authorized release download, including
+// private drafts. No token is exposed to the updater or stored on a host.
+func TestDownloadedReleaseSignatureAndArchives(t *testing.T) {
+	dir := os.Getenv("RELEASE_VERIFICATION_DIR")
+	if dir == "" {
+		t.Skip("set RELEASE_VERIFICATION_DIR for authenticated release validation")
+	}
+	tag := os.Getenv("RELEASE_VERIFICATION_TAG")
+	if tag == "" {
+		t.Fatal("release verification requires the exact tag")
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(os.Getenv("RELEASE_PUBLIC_KEY")))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		t.Fatal("a valid pinned Ed25519 public key is required")
+	}
+	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS.sig"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = checkReleaseSignature(key, tag, sums, sig); err != nil {
+		t.Fatal(err)
+	}
+	for _, asset := range []string{"sober-tunnel_linux_amd64.tar.gz", "sober-tunnel_linux_arm64.tar.gz"} {
+		want := hashFor(string(sums), asset)
+		if want == "" {
+			t.Fatalf("signed checksums omit %s", asset)
+		}
+		if err = verifyChecksum(filepath.Join(dir, asset), want); err != nil {
+			t.Fatalf("%s: %v", asset, err)
+		}
+		t.Logf("verified signed archive %s", asset)
 	}
 }

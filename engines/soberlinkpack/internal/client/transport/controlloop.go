@@ -189,13 +189,21 @@ func (c controlLoop) live(done <-chan struct{}) bool {
 // serverAsked accounts for one request for a pool connection and, unless one
 // is already on its way for it, dials.
 func (l *lifecycle) serverAsked(dial func()) {
+	if l.acceptServerDemand() {
+		l.logger.Debug("channel signal received, initiating tunnel dialer")
+		l.state.Go(dial)
+	}
+}
+
+// acceptServerDemand applies the existing shrink policy before scheduling
+// a request. Plain WS/WSS can then retain the demand at its dial ceiling.
+func (l *lifecycle) acceptServerDemand() bool {
 	atomic.AddInt32(&l.loadConnections, 1)
 	select {
 	case <-l.controlFlow:
-		// The pool has asked to retire a connection: leaving this request
-		// unanswered is how it shrinks. See poolMaintainer.
+		// One deliberately unanswered request retires a pool connection.
+		return false
 	default:
-		l.logger.Debug("channel signal received, initiating tunnel dialer")
-		l.state.Go(dial)
+		return true
 	}
 }

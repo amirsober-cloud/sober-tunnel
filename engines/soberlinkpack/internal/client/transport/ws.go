@@ -174,6 +174,26 @@ func (c *WsTransport) poolMaintainer() {
 func (c *WsTransport) control() controlLoop {
 	loop := c.lifecycle.control(controlwire.WS(c.state.WSConn()), c.config.KeepAlive, c.tunnelDialer, c.Restart)
 	loop.echoBeats = true
+	// Requests are generated for queued application sockets. Previously a
+	// burst above the dial ceiling discarded the excess requests outright.
+	// Keep them briefly, but preserve the exact same reservation ceiling.
+	requests := make(chan time.Time, wsDemandMax)
+	ctx := c.state.Ctx()
+	c.state.Go(func() {
+		serveWSDemand(ctx, requests,
+			func() (func(), bool) { return c.beginPoolDial(poolDialLimit(c.config.ConnPoolSize)) },
+			func(ready func()) bool { return c.state.TryGo(func() { c.tunnelDialReserved(ready) }) })
+	})
+	loop.asked = func() {
+		if !c.acceptServerDemand() {
+			return
+		}
+		select {
+		case requests <- time.Now().Add(wsDemandAge):
+		default:
+			c.logger.Debug("websocket demand queue full; dropping excess request")
+		}
+	}
 	return loop
 }
 
@@ -182,6 +202,10 @@ func (c *WsTransport) tunnelDialer() {
 	if !ok {
 		return
 	}
+	c.tunnelDialReserved(ready)
+}
+
+func (c *WsTransport) tunnelDialReserved(ready func()) {
 	defer ready()
 
 	c.logger.Debugf("initiating new websocket tunnel connection to address %s", c.config.RemoteAddr)

@@ -30,6 +30,9 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 	if os.Getenv("SOBER_MATCHED_LOAD") != "isolated" { t.Skip("disposable netns only") }
 	ifaces, err := net.Interfaces()
 	if err != nil || len(ifaces) != 1 || ifaces[0].Name != "lo" { t.Fatal("requires loopback-only netns") }
+	preset := os.Getenv("SOBER_MATCHED_PRESET")
+	if preset == "" { preset = PresetBalance }
+	if preset != PresetBalance && preset != PresetTurbo { t.Fatal("invalid preset") }
 	transport := os.Getenv("SOBER_MATCHED_TRANSPORT")
 	if transport != "quic" && transport != "wss" { t.Fatal("invalid transport") }
 	loss, err := strconv.Atoi(os.Getenv("SOBER_MATCHED_LOSS"))
@@ -38,12 +41,13 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 	if baseline == "" || candidate == "" || baseline == candidate { t.Fatal("two distinct binaries required") }
 	proto := "tcp"
 	if transport == "quic" { proto = "udp" }
-	run := func(t *testing.T, target, label, protocol, port string) {
+	run := func(t *testing.T, target, label, protocol, port string, tlsTarget string, probe func()) {
 		// If setup partly fails, still clean only this isolated namespace.
 		t.Cleanup(func(){ _ = exec.Command("bash", os.Getenv("SOBER_MATCHED_NETEM_SCRIPT"), "stop").Run() })
 		matchedPortCommand(t, "start", protocol, port, strconv.Itoa(loss))
 		for _, workers := range []int{32, 64, 128} { standbyLoad(t, target, label, workers) }
 		if loss == 3 { standbySustained(t, target, label) }
+		if tlsTarget != "" { probe() }
 		stats := matchedPortCommand(t, "stats")
 		m := regexp.MustCompile(`dropped ([0-9]+)`).FindStringSubmatch(stats)
 		p := regexp.MustCompile(`Sent [0-9]+ bytes ([0-9]+) pkt`).FindStringSubmatch(stats)
@@ -56,7 +60,7 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 		backend := startTestEcho(t, false)
 		_, port, err := net.SplitHostPort(backend)
 		if err != nil { t.Fatal(err) }
-		run(t, backend, fmt.Sprintf("direct-tcp-loss%d", loss), "tcp", port)
+		run(t, backend, fmt.Sprintf("direct-tcp-loss%d", loss), "tcp", port, "", nil)
 	})
 	builds := []struct{ label, bin string }{{"baseline", baseline}, {"candidate", candidate}}
 	if loss%2 == 1 { builds[0], builds[1] = builds[1], builds[0] }
@@ -67,10 +71,14 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 			for entry == port { entry = freeTestPort(t) }
 			backend := startTestEcho(t, false)
 			cert, key := testCertPair(t)
+			tlsEntry := freeTestPort(t)
+			for tlsEntry == entry || tlsEntry == port { tlsEntry = freeTestPort(t) }
+			tlsBackend, tlsConfig := startMatchedTLSEcho(t, cert, key)
 			iran := TunnelSpec{Role:"server", Transport:transport, Name:"matched-server",
 				BindAddr:fmt.Sprintf("127.0.0.1:%d", port), Token:randomToken(64),
-				Ports:[]string{fmt.Sprintf("%d=%s", entry, backend)}, TLSCert:cert, TLSKey:key}
-			ApplyPreset(&iran, PresetBalance)
+				Ports:[]string{fmt.Sprintf("%d=%s", entry, backend), fmt.Sprintf("%d=%s",tlsEntry,tlsBackend)}, TLSCert:cert, TLSKey:key}
+			ApplyPreset(&iran, preset)
+			iran.LogLevel = "debug"
 			iran.SkipOptz = true
 			raw := pendingReverseLink(iran, "127.0.0.1", linkExtras{})
 			link, err := DecodeShareLink(raw)
@@ -78,6 +86,7 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 			peer, err := kharejFromLink(link, LinkApplyOptions{Name:"matched-client"})
 			if err != nil { t.Fatal(err) }
 			peer.SkipOptz = true
+			peer.LogLevel = "debug"
 			sf, cf := filepath.Join(dir,"server.toml"), filepath.Join(dir,"client.toml")
 			writeTestFile(t,sf,iran.Render())
 			writeTestFile(t,cf,peer.Render())
@@ -103,8 +112,9 @@ func TestMatchedLoadDiagnostic(t *testing.T) {
 			target:=fmt.Sprintf("127.0.0.1:%d",entry)
 			if err := awaitTestEcho(target,false,25*time.Second); err!=nil { t.Fatalf("clean readiness: %v",err) }
 			label:=fmt.Sprintf("%s-%s-loss%d",build.label,transport,loss)
-			t.Logf("MATCHED_CASE label=%s preset=balance channel=%d",label,iran.ChannelSize)
-			run(t,target,label,proto,strconv.Itoa(port))
+			t.Logf("MATCHED_CASE label=%s preset=%s channel=%d pool=%d",label,preset,iran.ChannelSize,iran.ConnectionPool)
+			tlsTarget := fmt.Sprintf("127.0.0.1:%d",tlsEntry)
+			run(t,target,label,proto,strconv.Itoa(port),tlsTarget,func(){matchedTLSBurst(t,tlsTarget,label,tlsConfig)})
 		})
 	}
 }

@@ -199,6 +199,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work
@@ -206,11 +208,15 @@ jobs:
         with:
           name: integration-binaries
           path: build
-      - name: Fetch pinned previous distribution
+      - name: Download pinned previous distribution
+        # The temporary repository token has contents: read only.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.3.2 --repo "$GITHUB_REPOSITORY" --pattern 'sober-tunnel_linux_amd64.tar.gz' --output build/previous.tar.gz
+      - name: Verify and unpack pinned previous distribution
         run: |
           sudo apt-get update && sudo apt-get install -y libpcap-dev
           mkdir -p build/previous
-          curl -fL --retry 3 https://github.com/amirsober-cloud/sober-tunnel/releases/download/v0.3.2/sober-tunnel_linux_amd64.tar.gz -o build/previous.tar.gz
           echo 'f7715f1e7b6bdead9e5c9fe0195884f2af39e7c1b7a02f4d62abb42378de4d01  build/previous.tar.gz' | sha256sum -c -
           tar -xzf build/previous.tar.gz -C build/previous
           chmod +x build/sober-tunnel build/previous/sober-tunnel
@@ -289,6 +295,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Fetch pinned history during authenticated checkout, not inside tests.
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work
@@ -302,8 +310,7 @@ jobs:
           GOAMD64: v1
         run: |
           set -euo pipefail
-          git fetch --depth=1 origin 10684a5b7e0804ff156c97cfa152935f8b854b94
-          git worktree add --detach "$RUNNER_TEMP/branding-previous" FETCH_HEAD
+          git worktree add --detach "$RUNNER_TEMP/branding-previous" 10684a5b7e0804ff156c97cfa152935f8b854b94
           test "$(git -C "$RUNNER_TEMP/branding-previous" rev-parse HEAD)" = 10684a5b7e0804ff156c97cfa152935f8b854b94
           mkdir -p "$RUNNER_TEMP/branding-old-bin"
           sed 's#github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack#github.com/backpack/backpack#g' engines/soberlinkpack/internal/manage/branding_systemd_linux_test.go > "$RUNNER_TEMP/branding-previous/engines/backpack/internal/manage/branding_systemd_linux_test.go"
@@ -358,6 +365,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Fetch pinned history during authenticated checkout, not inside tests.
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work

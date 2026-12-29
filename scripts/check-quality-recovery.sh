@@ -4,8 +4,8 @@ set -euo pipefail
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test -n "${RUNNER_TEMP:-}"
 baseline=4d84ed50bbae765b4f0297dfdcd802adb78e9c4f
-git fetch --depth=1 origin "$baseline"
-git worktree add --detach "$RUNNER_TEMP/quality-baseline" FETCH_HEAD
+# The workflow fetches history during checkout with credentials removed afterward.
+git worktree add --detach "$RUNNER_TEMP/quality-baseline" "$baseline"
 git -C "$RUNNER_TEMP/quality-baseline" rev-parse HEAD | grep -Fx "$baseline"
 (
   cd "$RUNNER_TEMP/quality-baseline"

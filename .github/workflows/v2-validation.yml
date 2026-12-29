@@ -124,6 +124,10 @@ jobs:
         run: go test -exec sudo -v -count=1 ./engines/soberlinkpack/internal/utils/network -run '^TestDirectXdiSocketEnablesPathMTUProbing$'
       - name: Repeat managed HTTPS wizard regression tests
         run: go test -count=20 -timeout 3m ./engines/soberlinkpack/internal/manage -run '^(TestManagedWizardPortsAreDistinct|TestManagedHTTPSWizardProducesValidRoleConfigurations)$'
+      - name: Repeat control overhead regression checks with race detector
+        run: |
+          go test -race -v -count=5 -timeout 3m ./engines/soberlinkpack/internal/webui -run 'TestCold(Probe|DNS)|TestAProbeIsWaitedForOnce'
+          go test -race -v -count=5 -timeout 3m ./engines/camouflage/internal/ingress -run 'TestProbeEndpoint|TestSessionReadiness'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel

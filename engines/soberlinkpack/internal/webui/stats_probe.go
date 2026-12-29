@@ -269,10 +269,11 @@ const rateKeep = 48
 const probeFresh = 10 * time.Second
 
 type probeEntry struct {
-	val  int
-	at   time.Time
-	busy bool
-	hist []int // the last qualityWindow answers; -1 is one that failed
+	val   int
+	at    time.Time
+	busy  bool
+	ready chan struct{} // the first result is shared by simultaneous callers
+	hist  []int // the last qualityWindow answers; -1 is one that failed
 }
 
 // qualityWindow is how many probe answers jitter and loss are read from, and
@@ -348,12 +349,31 @@ func cachedProbe(key string, fn func() int) int {
 	probeMu.Lock()
 	e, ok := probes[key]
 	if !ok {
+		// Publish the in-flight entry before probing the target. Otherwise
+		// every simultaneous first poll starts its own network operation.
+		e = &probeEntry{val: -1, ready: make(chan struct{})}
+		probes[key] = e
 		probeMu.Unlock()
-		v := fn()
+		return func() (v int) {
+			v = -1
+			defer func() {
+				// Even a failed or panicking first probe must release waiters.
+				probeMu.Lock()
+				e.val, e.at = v, time.Now()
+				e.note(v)
+				close(e.ready)
+				e.ready = nil
+				probeMu.Unlock()
+			}()
+			v = fn()
+			return
+		}()
+	}
+	if ready := e.ready; ready != nil {
+		probeMu.Unlock()
+		<-ready
 		probeMu.Lock()
-		ne := &probeEntry{val: v, at: time.Now()}
-		ne.note(v)
-		probes[key] = ne
+		v := e.val
 		probeMu.Unlock()
 		return v
 	}
@@ -384,16 +404,36 @@ func icmpPingCached(ip string) int {
 // minute and renewed in the background, so a slow resolver costs one wait, not
 // one per poll per card.
 func resolveIPCached(host string) string {
+	return resolveIPCachedWith(host, resolveIP)
+}
+
+func resolveIPCachedWith(host string, lookup func(string) string) string {
 	if net.ParseIP(host) != nil {
 		return host
 	}
 	resolveMu.Lock()
 	e, ok := resolved[host]
 	if !ok {
+		e = &resolvedEntry{ready: make(chan struct{})}
+		resolved[host] = e
 		resolveMu.Unlock()
-		ip := resolveIP(host)
+		return func() (ip string) {
+			defer func() {
+				resolveMu.Lock()
+				e.ip, e.at = ip, time.Now()
+				close(e.ready)
+				e.ready = nil
+				resolveMu.Unlock()
+			}()
+			ip = lookup(host)
+			return
+		}()
+	}
+	if ready := e.ready; ready != nil {
+		resolveMu.Unlock()
+		<-ready
 		resolveMu.Lock()
-		resolved[host] = &resolvedEntry{ip: ip, at: time.Now()}
+		ip := e.ip
 		resolveMu.Unlock()
 		return ip
 	}
@@ -401,7 +441,7 @@ func resolveIPCached(host string) string {
 	if !e.busy && time.Since(e.at) > time.Minute {
 		e.busy = true
 		go func() {
-			next := resolveIP(host)
+			next := lookup(host)
 			resolveMu.Lock()
 			if next != "" {
 				e.ip = next
@@ -415,9 +455,10 @@ func resolveIPCached(host string) string {
 }
 
 type resolvedEntry struct {
-	ip   string
-	at   time.Time
-	busy bool
+	ip    string
+	at    time.Time
+	busy  bool
+	ready chan struct{}
 }
 
 var (

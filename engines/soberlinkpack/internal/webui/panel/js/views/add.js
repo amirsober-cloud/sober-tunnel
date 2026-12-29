@@ -14,6 +14,7 @@ import { $$, el, esc, dialogSubtitle } from '../lib/dom.js';
 import { isUp } from '../lib/tstate.js';
 import { nativeFields, nativeRows, nativeProblem, nativePayload, readNative } from '../lib/native.js';
 import { NUMERIC } from '../lib/numeric.js';
+import { directPrerequisiteSummary } from '../lib/direct-prerequisites.js';
 import * as api from '../api.js';
 import { setupLinkHTML, bindSetupLink, applySetupLink } from '../ui/setuplink.js';
 import * as store from '../store.js';
@@ -226,7 +227,12 @@ export function addView(ctx) {
         const grid = root.querySelector('.step3direct .trgrid');
         if (!grid) return;
         let carriers = [];
-        try { directOpts = await api.directOptions(); carriers = directOpts.carriers || []; } catch (e) { return; }
+        try { directOpts = await api.directOptions(); carriers = directOpts.carriers || []; } catch (e) { directOpts = null; }
+        if (!root.querySelector('#direct-prerequisite-pane')) {
+          grid.closest('.grp3').insertAdjacentHTML('afterend',
+            '<div class="grp3" id="direct-prerequisite-pane"><div class="gl3">IP Spoofing prerequisites</div><div class="fnote"></div></div>');
+        }
+        root.querySelector('#direct-prerequisite-pane .fnote').textContent = directPrerequisiteSummary(directOpts?.directPrerequisites);
         if (!carriers.length) return;
         carrierList = carriers;
         grid.innerHTML = carriers.map((c, i) => {

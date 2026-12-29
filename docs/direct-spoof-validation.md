@@ -58,3 +58,13 @@ and [Linux process capabilities](https://man7.org/linux/man-pages/man7/capabilit
    path and rollback tests pass. The existing reverse-transport fallback must
    not accept L3-only carriers, downgrade security, or activate both paths at
    once. No production config migration is part of this phase.
+
+## Panel prerequisite display
+
+The Direct add wizard now shows a read-only IP Spoofing prerequisites card.
+Its values come from the panel process's effective capability metadata and
+TUN character-device metadata. It does not open the device, check service
+sandbox permissions, send test traffic, or certify provider authorization.
+Missing and unsupported readings remain unknown; the card does not enable
+either CLI-only spoof carrier or modify saved tunnels. The standalone
+preflight on both authorized hosts remains required for the next gate.

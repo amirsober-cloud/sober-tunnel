@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/manage"
+	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/manage/host"
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/node"
 )
 
@@ -386,8 +387,9 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 // drift into offering different things.
 func (s *server) handleDirectOptions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
-		"carriers": manage.PanelDirectCarriers(),
-		"presets":  manage.DirectPresets(),
+		"carriers":            manage.PanelDirectCarriers(),
+		"presets":             manage.DirectPresets(),
+		"directPrerequisites": host.ReadDirectPrerequisites(),
 		// The forged-source carrier's packet profiles, so the form offers the
 		// same list the CLI does rather than a copy that drifts.
 		"spoofProfiles": manage.SpoofProfiles(),

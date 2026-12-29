@@ -93,6 +93,16 @@ try {
   await evaluate("document.querySelector('[data-act=add]').click();true");
   await until("document.querySelector('.mimic-engine-choice button')");
   await until("!document.querySelector('.mimic-engine-choice').closest('.dlg').classList.contains('priming')");
+  // Check the experimental Direct option without creating or starting a tunnel.
+  await until("document.querySelector('[data-kind=dir]') && document.querySelector('[data-car=spoof]')?.textContent.includes('assigned source trial')");
+  await evaluate("document.querySelector('[data-kind=dir]').click();document.querySelector('#nextb').click();true");
+  await until("!document.querySelector('.step3direct').hidden && document.querySelector('[data-car=spoof]')?.getClientRects().length");
+  await evaluate("document.querySelector('[data-car=spoof]').click();true");
+  await until("!document.querySelector('#direct-assigned-source').hidden && document.querySelector('#direct-assigned-source').getClientRects().length");
+  assert(await evaluate("document.querySelector('#dw-sp').hidden && !document.querySelector('[name=assignedSourceTrial]').checked && document.querySelector('#direct-assigned-source input[name=\"spoof.srcIPs\"]').value===''"),'Trial must be opt-in and not expose unrestricted source settings');
+  await evaluate("document.querySelector('[data-car=pck]').click();true");
+  await until("document.querySelector('#direct-assigned-source').hidden");
+  console.log('DIRECT_ASSIGNED_SOURCE_BROWSER_OK: opt-in panel form and carrier isolation');
   await evaluate("document.querySelector('.mimic-engine-choice button').click();true");
   await until("document.querySelector('#mimic-fields [data-flag=public-ip]') && !document.querySelector('#mimic-operation').disabled");
   await evaluate(`(()=>{const f=document.querySelector('#mimic-form');const set=(n,v)=>f.querySelector('[data-flag="'+n+'"]').value=v;document.querySelector('#mimic-name').value='browser-preview-exit';set('mimics','tls');set('tls-port','18443');set('http-decoy-port','0');set('public-ip','203.0.113.10');f.requestSubmit();return true;})()`);

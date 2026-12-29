@@ -77,6 +77,9 @@ type NewDirectTunnel struct {
 	// keys in the config that nothing reads.
 	Spoof *SpoofTune `json:"spoof"`
 
+	// AssignedSourceTrial confirms operator authorization for the panel trial.
+	AssignedSourceTrial bool `json:"assignedSourceTrial,omitempty"`
+
 	// Stealth turns on the obfuscation group in one answer, exactly as the
 	// wizard's Stealth question does: padding, header cosmetics, and the fake
 	// TLS record header where the profile carries one. It is applied after the

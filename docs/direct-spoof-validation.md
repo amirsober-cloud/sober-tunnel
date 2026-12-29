@@ -65,6 +65,22 @@ The Direct add wizard now shows a read-only IP Spoofing prerequisites card.
 Its values come from the panel process's effective capability metadata and
 TUN character-device metadata. It does not open the device, check service
 sandbox permissions, send test traffic, or certify provider authorization.
-Missing and unsupported readings remain unknown; the card does not enable
-either CLI-only spoof carrier or modify saved tunnels. The standalone
-preflight on both authorized hosts remains required for the next gate.
+Missing and unsupported readings remain unknown. The card does not modify
+saved tunnels. The standalone preflight on both authorized hosts remains
+required before production use.
+
+## Experimental assigned-source trial in the panel
+
+The add wizard has an explicit, non-default IP Spoofing (assigned source
+trial) choice. It exercises the existing raw UDP carrier with one source
+IPv4 already assigned to the local host, the actual IPv4 of the authorized
+peer, and an operator authorization checkbox. The backend checks the local
+prerequisite report and interface address membership before creating any
+configuration. It rejects source pools, other profiles, header disguises,
+and peer overrides. No new packet implementation or address scanning is
+included. The far end is completed with its existing setup link and uses
+its normal route-selected address. This is a carrier test with assigned
+addresses, not evidence that a provider permits forged sources.
+The existing production configuration, edit menu, CLI and reverse path
+are unchanged. A running service is not proof of working two-way traffic.
+The trial must be validated on a separate authorized pair before release.

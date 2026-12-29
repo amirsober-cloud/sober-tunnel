@@ -387,7 +387,7 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 // drift into offering different things.
 func (s *server) handleDirectOptions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
-		"carriers":            manage.PanelDirectCarriers(),
+		"carriers":            manage.PanelDirectSetupCarriers(),
 		"presets":             manage.DirectPresets(),
 		"directPrerequisites": host.ReadDirectPrerequisites(),
 		// The forged-source carrier's packet profiles, so the form offers the
@@ -423,7 +423,7 @@ func (s *server) handleDirectDefaults(w http.ResponseWriter, r *http.Request) {
 
 // handleDirectCreate builds a direct tunnel from the form.
 func (s *server) handleDirectCreate(w http.ResponseWriter, r *http.Request) {
-	serveCreate(w, r, manage.CreateDirectTunnel, func(n manage.NewDirectTunnel) string { return n.Name })
+	serveCreate(w, r, manage.CreatePanelDirectTunnel, func(n manage.NewDirectTunnel) string { return n.Name })
 }
 
 // serveCreate is a POST that builds a tunnel from a form: decode it, create the

@@ -6,5 +6,5 @@ export function directPrerequisiteSummary(report) {
   return 'Panel process: CAP_NET_ADMIN ' + state(r.netAdmin) +
     '; CAP_NET_RAW ' + state(r.netRaw) + '; TUN device ' + state(r.tun) +
     '. Service permissions, provider authorization and end-to-end path remain unverified. ' +
-    'IP Spoofing setup is not enabled in the panel.';
+    'Experimental setup requires a locally assigned IPv4 and an authorized peer.';
 }

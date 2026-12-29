@@ -134,6 +134,8 @@ jobs:
           go test -race -v -count=5 -timeout 3m ./engines/camouflage/internal/ingress -run 'TestProbeEndpoint|TestSessionReadiness'
       - name: Verify WSS demand backpressure and generation cancellation
         run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/client/transport -run '^(TestWSDemand|TestTryGo)'
+      - name: Verify QUIC queued demand before pairing
+        run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/server/transport -run '^TestQUICQueuedDemandDoesNotWaitForPairing$'
       - name: Repeat isolated smart standby lifecycle tests
         run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/tunnel/standby
       - name: Validate all engine packages
@@ -188,7 +190,7 @@ jobs:
           ' bash "$PWD/scripts/check-load-netem.py" "$PWD/build/sober-tunnel-mimic"
 
   matched-load-baseline:
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure')
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -213,10 +215,10 @@ jobs:
           if-no-files-found: error
 
   matched-load-diagnostic:
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure')
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'experiment/matched-load-diagnostic' || github.ref_name == 'fix/wss-demand-backpressure' || github.ref_name == 'fix/quic-stream-demand')
     needs: [build, matched-load-baseline]
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -230,8 +232,13 @@ jobs:
           - {route: wss, loss: 3, preset: turbo}
           - {route: wss, loss: 5, preset: turbo}
           - {route: quic, loss: 0, preset: balance}
+          - {route: quic, loss: 1, preset: balance}
           - {route: quic, loss: 3, preset: balance}
+          - {route: quic, loss: 5, preset: balance}
+          - {route: quic, loss: 0, preset: turbo}
+          - {route: quic, loss: 1, preset: turbo}
           - {route: quic, loss: 3, preset: turbo}
+          - {route: quic, loss: 5, preset: turbo}
           - {route: camouflage, loss: 3, preset: balance}
     steps:
       - uses: actions/checkout@v4
@@ -264,7 +271,7 @@ jobs:
             export SOBER_MATCHED_LOAD=isolated SOBER_MATCHED_NETEM_SCRIPT="$1"
             export SOBER_MATCHED_BASELINE="$2" BACKPACK_CURRENT_BINARY="$3"
             export SOBER_MATCHED_TRANSPORT="$4" SOBER_MATCHED_LOSS="$5" SOBER_MATCHED_PRESET="$7"
-            "$6" -test.v -test.timeout=22m -test.run "^TestMatchedLoadDiagnostic$"
+            "$6" -test.v -test.timeout=35m -test.run "^TestMatchedLoadDiagnostic$"
           ' bash "$PWD/scripts/quality-netem-port.sh" "$PWD/stable-build/sober-tunnel" "$PWD/build/sober-tunnel" "${{ matrix.route }}" "${{ matrix.loss }}" "$RUNNER_TEMP/matched.test" "${{ matrix.preset }}"
       - name: Compare Camouflage with direct TCP control
         if: matrix.route == 'camouflage'

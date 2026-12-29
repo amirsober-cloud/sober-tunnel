@@ -522,15 +522,9 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 				continue
 			}
 
-			// Ask the client to open a fresh stream so the pool stays topped
-			// up; a warm one already waiting is taken straight off the channel.
-			askStream := func() {
-				select {
-				case g.reqNewConnChan <- struct{}{}:
-				default:
-				}
-			}
-			askStream()
+			// The forwarder already requested one stream when this socket
+			// entered the queue. Only a failed announcement needs another.
+			askStream := requestAlways(g.reqNewConnChan, s.logger)
 
 			pairing[net.Conn]{
 				ctx: g.ctx, local: localConn, tunnel: g.tunnelChannel,
@@ -565,6 +559,9 @@ func (s *QuicTransport) forwarder(g *quicGen) portForwarder {
 		ctx: g.ctx, ports: s.config.Ports, acceptUDP: s.config.AcceptUDP,
 		queue: g.localChannel, limits: s.limits, listeners: &s.listeners, log: s.logger,
 		tune:   alwaysNodelay(s.logger),
-		queued: nil,
+		// Request immediately on admission, not after every earlier
+		// socket has paired. This removes a round-trip dependency without
+		// opening extra physical QUIC connections or changing the deadline.
+		queued: requestAlways(g.reqNewConnChan, s.logger),
 	}
 }

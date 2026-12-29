@@ -281,7 +281,28 @@ func (c *QuicTransport) poolMaintainer() {
 
 // control is this generation's control loop. See controlLoop.
 func (c *QuicTransport) control() controlLoop {
-	return c.lifecycle.control(controlwire.Net(c.state.Conn()), c.config.KeepAlive, c.tunnelDialer, c.Restart)
+	loop := c.lifecycle.control(controlwire.Net(c.state.Conn()), c.config.KeepAlive, c.tunnelDialer, c.Restart)
+	// The server can announce a burst before pairing its first socket. Retain
+	// authenticated demand when the existing stream reservation limit is full.
+	// The QUIC connection, congestion controller and stream cap are unchanged.
+	requests := make(chan time.Time, wsDemandMax)
+	ctx := c.state.Ctx()
+	c.state.Go(func() {
+		serveWSDemand(ctx, requests,
+			func() (func(), bool) { return c.beginPoolDial(c.config.ConnPoolSize * poolGrowthLimit) },
+			func(ready func()) bool { return c.state.TryGo(func() { c.tunnelDialReserved(ready) }) })
+	})
+	loop.asked = func() {
+		if !c.acceptServerDemand() {
+			return
+		}
+		select {
+		case requests <- time.Now().Add(wsDemandAge):
+		default:
+			c.logger.Debug("QUIC demand queue full; dropping excess request")
+		}
+	}
+	return loop
 }
 
 // tunnelDialer opens one data stream, announces it, and then waits for the
@@ -291,6 +312,10 @@ func (c *QuicTransport) tunnelDialer() {
 	if !ok {
 		return
 	}
+	c.tunnelDialReserved(ready)
+}
+
+func (c *QuicTransport) tunnelDialReserved(ready func()) {
 	defer ready()
 
 	qc := c.getQUICConn()

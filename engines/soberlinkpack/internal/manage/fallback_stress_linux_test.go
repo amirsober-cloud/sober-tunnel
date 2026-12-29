@@ -74,6 +74,13 @@ type standbySample struct {
 // health check for a failed application connection. Each burst starts together.
 func standbyLoad(t *testing.T, target, label string, workers int) {
 	t.Helper()
+	standbyLoadWithDial(t, label, workers, func() (net.Conn, error) {
+		return net.DialTimeout("tcp", target, 8*time.Second)
+	})
+}
+
+func standbyLoadWithDial(t *testing.T, label string, workers int, dial func() (net.Conn, error)) {
+	t.Helper()
 	const rounds = 3
 	const payloadSize = 64 << 10
 	samples := make(chan standbySample, workers*rounds)
@@ -91,7 +98,7 @@ func standbyLoad(t *testing.T, target, label string, workers int) {
 				ready.Done()
 				<-gate
 				start := time.Now()
-				err := standbyOneEcho(target, payload)
+				err := standbyDialEcho(dial, payload)
 				samples <- standbySample{time.Since(start), err}
 			}(round, i)
 		}
@@ -129,7 +136,13 @@ func standbyLoad(t *testing.T, target, label string, workers int) {
 }
 
 func standbyOneEcho(target string, payload []byte) error {
-	conn, err := net.DialTimeout("tcp", target, 8*time.Second)
+	return standbyDialEcho(func() (net.Conn, error) {
+		return net.DialTimeout("tcp", target, 8*time.Second)
+	}, payload)
+}
+
+func standbyDialEcho(dial func() (net.Conn, error), payload []byte) error {
+	conn, err := dial()
 	if err != nil {
 		return err
 	}
@@ -187,7 +200,14 @@ func standbyStressPath(t *testing.T, target, name string) {
 // even if TCP eventually delivers it correctly.
 func standbySustained(t *testing.T, target, label string) {
 	t.Helper()
-	const workers, segments, payloadSize = 64, 30, 32 << 10
+	standbySustainedWithDial(t, label, 64, func() (net.Conn, error) {
+		return net.DialTimeout("tcp", target, 8*time.Second)
+	}, nil)
+}
+
+func standbySustainedWithDial(t *testing.T, label string, workers int, dial func() (net.Conn, error), probe func()) {
+	t.Helper()
+	const segments, payloadSize = 30, 32 << 10
 	type streamResult struct {
 		ok, slow int
 		err error
@@ -202,7 +222,7 @@ func standbySustained(t *testing.T, target, label string) {
 			<-gate
 			var result streamResult
 			defer func() { out <- result }()
-			conn, err := net.DialTimeout("tcp", target, 8*time.Second)
+			conn, err := dial()
 			if err != nil {
 				result.err = err
 				return
@@ -233,6 +253,11 @@ func standbySustained(t *testing.T, target, label string) {
 	}
 	ready.Wait()
 	close(gate)
+	if probe != nil {
+		// Fresh application connections compete with already active traffic.
+		time.Sleep(2*time.Second)
+		probe()
+	}
 	ok, slow, failed := 0, 0, 0
 	for i := 0; i < workers; i++ {
 		r := <-out

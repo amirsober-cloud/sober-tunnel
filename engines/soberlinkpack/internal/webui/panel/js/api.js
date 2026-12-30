@@ -226,7 +226,7 @@ export const setAutoBackup = on =>
 
 /* ---- CLI: 5 Web Panel ---------------------------------------------------- */
 export const sessions   = () => get('/api/sessions');
-export const securityReport = () => get('/api/security-report');
+export const securityReport = (reveal = false) => get('/api/security-report' + (reveal ? '?reveal=1' : ''));
 /* Ending one device's session, and ending every other one. */
 export const sessionRevoke = id =>
   post('/api/sessions', new URLSearchParams({ action: 'revoke', id }));

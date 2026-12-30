@@ -80,6 +80,21 @@ def main():
     stub = Path("/usr/local/bin/systemctl")
     stub.write_text("#!/bin/sh\nexec python3 " + script + " --systemctl \"$@\"\n")
     stub.chmod(0o755)
+    # A read-only fixture in this disposable container. Any unexpected
+    # Fail2Ban operation fails; the counter proves the panel does not poll.
+    f2b_calls = Path("/tmp/sober-fail2ban-calls")
+    f2b_calls.write_text("")
+    f2b = Path("/usr/local/bin/fail2ban-client")
+    f2b.write_text("""#!/bin/sh
+printf '%s\\n' "$*" >> /tmp/sober-fail2ban-calls
+case "$*" in
+  status) printf 'Status\\nJail list: sshd, pasarguard\\n' ;;
+  'status sshd') printf 'Currently banned: 2\\nTotal banned: 12\\nBanned IP list: 192.0.2.34 2001:db8::123\\n' ;;
+  'status pasarguard') printf 'Currently banned: 0\\nTotal banned: 2\\nBanned IP list:\\n' ;;
+  *) exit 7 ;;
+esac
+""")
+    f2b.chmod(0o755)
     config_dir = Path("/etc/sober-tunnel")
     config_dir.mkdir(mode=0o700, exist_ok=True)
     password = secrets.token_hex(24)

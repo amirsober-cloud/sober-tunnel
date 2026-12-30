@@ -54,6 +54,20 @@ try {
   await until("document.querySelector('#panel') && !document.querySelector('#panel').hidden");
   await until("document.querySelector('#ovCamRate')?.textContent.includes('Camouflage cores running')");
   await until("document.querySelector('#ovUsageNote')?.textContent.includes('UTC') && document.querySelector('#ovRoutes')?.textContent.includes('browser-wss')");
+  // No security subprocess just for opening Overview.
+  assert.equal((await readFile('/tmp/sober-fail2ban-calls','utf8')).trim(),'','Security Monitor polled on mount');
+  await until("document.querySelector('#ovSecurity [data-sec-refresh]')");
+  await evaluate("document.querySelector('#ovSecurity [data-sec-refresh]').click();true");
+  await until("document.querySelector('#ovSecurity').textContent.includes('Fail2Ban reachable') && document.querySelector('#ovSecurity').textContent.includes('192.0.2.0/24')");
+  assert(await evaluate("!document.querySelector('#ovSecurity').textContent.includes('192.0.2.34')"),'Unmasked IP on default view');
+  const batch=await evaluate(`Promise.all(Array.from({length:32},()=>fetch(document.documentElement.dataset.base+'/api/security-report',{cache:'no-store'}).then(r=>r.json()))).then(rs=>rs.every(r=>JSON.stringify(r).includes('192.0.2.0/24')&&!JSON.stringify(r).includes('192.0.2.34')))`);
+  assert.equal(batch,true,'Default API response was not masked');
+  await evaluate("document.querySelector('#ovSecurity [data-sec-reveal]').click();true");
+  await until("document.querySelector('#ovSecurity').textContent.includes('192.0.2.34')");
+  await evaluate("document.querySelector('#ovSecurity [data-sec-reveal]').click();true");
+  await until("document.querySelector('#ovSecurity').textContent.includes('192.0.2.0/24') && !document.querySelector('#ovSecurity').textContent.includes('192.0.2.34')");
+  assert.deepEqual((await readFile('/tmp/sober-fail2ban-calls','utf8')).trim().split('\n'),['status','status sshd','status pasarguard'],'Extra Fail2Ban subprocesses or unknown jail query');
+  console.log('SECURITY_MONITOR_BROWSER_OK: no mount polling, masked by default, full reveal on demand, 32 cached reads, 3 read-only commands');
   await evaluate("document.querySelector('#ovPersian').click();true");
   await until("document.querySelector('#ovUsageNote').textContent.includes('Saturday')");
   await evaluate("location.hash='/assistant';true");

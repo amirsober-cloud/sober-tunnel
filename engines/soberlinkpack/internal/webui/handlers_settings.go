@@ -97,6 +97,7 @@ type telegramView struct {
 		MemPercent  int  `json:"mem"`
 		DiskPercent int  `json:"disk"`
 		TunnelDown  bool `json:"tunnelDown"`
+		SecurityBans bool `json:"securityBans"`
 		NewRelease  bool `json:"newRelease"`
 	} `json:"alerts"`
 	// Lang is the language the bot writes in, so the panel can offer it
@@ -151,6 +152,7 @@ func telegramSnapshot() telegramView {
 	v.Alerts.MemPercent = c.Alerts.MemPercent
 	v.Alerts.DiskPercent = c.Alerts.DiskPercent
 	v.Alerts.TunnelDown = c.Alerts.TunnelDown
+	v.Alerts.SecurityBans = c.Alerts.SecurityBans
 	v.Alerts.NewRelease = c.Alerts.NewRelease
 	v.Lang = c.Language()
 
@@ -208,6 +210,7 @@ func applyTelegramForm(r *http.Request) error {
 
 	c.Alerts.Enabled = formBool(r, "alertsEnabled", c.Alerts.Enabled)
 	c.Alerts.TunnelDown = formBool(r, "alertTunnelDown", c.Alerts.TunnelDown)
+	c.Alerts.SecurityBans = formBool(r,"alertSecurityBans",c.Alerts.SecurityBans)
 	c.Alerts.NewRelease = formBool(r, "alertNewRelease", c.Alerts.NewRelease)
 	if lang := r.FormValue("lang"); lang != "" {
 		c.Lang = lang

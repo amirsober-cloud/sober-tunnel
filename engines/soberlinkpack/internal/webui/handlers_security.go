@@ -16,7 +16,9 @@ func (s *server) handleSecurityReport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET required", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, manage.SecurityReport())
+	report := manage.SecurityReport()
+	if r.URL.Query().Get("reveal") != "1" { report=report.Masked() }
+	writeJSON(w,report)
 }
 
 // --- login rate limiting -----------------------------------------------------

@@ -28,6 +28,7 @@ import { formatMB, readFleetTraffic, trafficChart } from '../lib/mimic-traffic.j
 import { overviewQuality } from '../lib/mimic-quality.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
+import { bindSecurityMonitor } from '../lib/security-monitor.js';
 import { go } from '../router.js';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -360,11 +361,13 @@ export function overview(ctx) {
         <small class="ov-cam-foot">Recent 2 minutes · 1 MB = 1,048,576 bytes</small>
       </section>
 
+      <section class="tk ov-security" id="ovSecurity"></section>
       ${footer()}
     </div>`;
 
   const ov = view.querySelector('.ov');
   const el = id => view.querySelector('#' + id);
+  bindSecurityMonitor(el('ovSecurity'));
   const sigs = new Map();
   /* Replace a region only when what it draws has changed. */
   const region = (id, sig, html) => {

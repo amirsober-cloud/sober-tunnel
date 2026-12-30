@@ -24,6 +24,7 @@ const (
 // as nonsense in a language whose word order is not English's, and keeping the
 // verbs inside the sentence lets the translation put them where they belong.
 var fa = map[string]string{
+	"🛡 Fail2Ban: observed %d additional bans across monitored jails since the previous sample. See Security Monitor for details.": "🛡 Fail2Ban: از بررسی قبلی، شمارش مسدودسازی‌ها در Jailهای پایش‌شده %d مورد افزایش یافته است. جزئیات در Security Monitor.",
 	"Tunnel health and recovery":                "سلامت تونل، هشدارها و اتصال مجدد",
 	"warning cleared":                           "هشدار برطرف شد",
 	"systemd service failed":                    "سرویس در systemd با خطا متوقف شد",

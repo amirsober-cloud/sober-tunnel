@@ -74,7 +74,7 @@ const samples = {
   confHistory: [['t1']], confRestore: [['t1', 1790000000]],
   backupImport: [[new Blob(['{}'])]], autoBackup: [[]], setAutoBackup: [[true], [false]],
   sessions: [[]], sessionRevoke: [['s1']], sessionRevokeOthers: [[]],
-  securityReport: [[]],
+  securityReport: [[false], [true]],
   setPassword: [[{ password: 'a-new-password' }]],
   totp: [[]], totpStart: [[]], totpConfirm: [['123456']], totpDisable: [['pw']], totpRecovery: [['pw']],
   setPanelPort: [['8443']], panelCertRead: [[]],
@@ -82,7 +82,7 @@ const samples = {
   telegram: [[]],
   telegramSave: [
     [{ token: '1:x', adminId: '1', intervalHours: 6, alertCPU: 90, alertMem: 90, alertDisk: 90 }],
-    [{ alertsEnabled: true, alertTunnelDown: false, alertNewRelease: true, relayMode: 'auto', lang: 'en' }],
+    [{ alertsEnabled: true, alertTunnelDown: false, alertSecurityBans: true, alertNewRelease: true, relayMode: 'auto', lang: 'en' }],
   ],
   telegramTest: [[]], relays: [[]],
   updateCheck: [[]], updateStart: [[]], updateStatus: [[]], restorePoints: [[]],

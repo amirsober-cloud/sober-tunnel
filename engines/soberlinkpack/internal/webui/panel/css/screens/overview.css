@@ -237,3 +237,16 @@
 .panel #ovUsageRows{max-height:270px;overflow:auto;margin-bottom:8px}
 @media(max-width:520px){.panel .ov-transfer{font-size:11px;grid-template-columns:1.15fr 1fr 1fr 1fr}.panel .ov-usage-head{gap:6px}}
 .panel .ov-calendar{display:flex;align-items:center;gap:6px;color:var(--tx2);font-size:12px;cursor:pointer}.panel .ov-calendar input{width:auto;accent-color:var(--ac)}
+
+/* Security monitor is a static on-demand card, not part of stats polling. */
+.ov-security{padding:16px}
+.security-monitor-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.security-monitor-head button{font:inherit;border:1px solid var(--ln);background:var(--sunk);color:var(--tx);border-radius:8px;padding:7px 10px;cursor:pointer}
+.security-monitor-head button:disabled{opacity:.5}.security-monitor p{margin:8px 0;font-size:12px;color:var(--dim)}
+.security-monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:10px 0}
+.security-monitor-grid>div{border:1px solid var(--ln);border-radius:9px;padding:10px;display:grid;gap:4px}
+.security-monitor-grid small,.security-monitor small{display:block;color:var(--dim)}
+.security-jail{margin:8px 0;border-top:1px solid var(--ln);padding-top:8px}
+.security-ip-list{display:flex;flex-wrap:wrap;gap:7px}
+.security-ip-list code{padding:4px;background:var(--sunk);border-radius:5px;overflow-wrap:anywhere}
+.security-monitor .arow{display:flex;justify-content:space-between;gap:10px;padding:6px;border-bottom:1px solid var(--ln)}

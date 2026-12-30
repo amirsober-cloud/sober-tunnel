@@ -26,16 +26,15 @@ history. Replays produce a separate event and never count as a bad password.
 
 ## Local security dashboard
 
-In the web panel, open **Settings → Security → Security dashboard → View report**.
+In the web panel, use **Overview → Security Monitor → Check status** or **Settings → Security → Security dashboard**.
 The terminal path is **Web Panel → Security Dashboard**. Only panel admins
-can fetch the report. It reads the local server on demand and shares results
-for 15 seconds. The dashboard does not change policy or firewall rules.
+can fetch the report. It reads the local server on demand, with separate 60-second caches for journal and jail status within each process, coalescing concurrent requests across browser tabs. Mounting Overview does not invoke Fail2Ban. The dashboard does not change policy or firewall rules.
 
 The report samples up to 1,000 recent tunnel and mimic journal entries from
 the last 24 hours. It groups the latest 20 combinations of address, event,
 protocol and port. Times are UTC. A block event records a past decision.
 Only the separate Fail2Ban counts refer to currently banned addresses.
-Unavailable counts mean a jail is missing or could not be queried.
+Each of three monitored jails reports current/total count and up to 50 normalized addresses. Missing or unavailable is not zero. The initial API masks addresses; the admin can explicitly reveal them from the cached report. A status snapshot does not report individual ban timestamps or reasons. Total counters are since jail start and may reset on restart ([Fail2Ban explanation](https://github.com/fail2ban/fail2ban/discussions/3413)). The optional Telegram Fail2Ban notifications are off by default; when enabled in bot settings and configured, the monitor service reads only jail status at most once per 5 minutes, with a 10 additional-ban threshold, 30-minute cooldown, fresh baselines after counter decreases or missing readings, and no IP addresses in notifications. The monitor process has its own cache, not a shared cross-process cache. It never modifies bans.
 Log sampling and rate limits can hide events, especially on busy servers.
 
 ## Choosing the policy

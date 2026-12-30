@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ type Report struct {
 	Blocks    int    `json:"blocks"`
 	Recent    []Row  `json:"recent"`
 	Jails     []Jail `json:"jails"`
+	Fail2BanOK bool `json:"fail2banOK"`
+	JailsChecked string `json:"jailsChecked"`
 }
 
 type Row struct {
@@ -34,8 +37,19 @@ type Row struct {
 }
 
 type Jail struct {
-	Name   string `json:"name"`
-	Banned *int   `json:"banned"`
+	Name string `json:"name"`
+	State string `json:"state"`
+	Banned *int `json:"banned"`
+	TotalBanned *int `json:"totalBanned"`
+	Addresses []string `json:"addresses"`
+	ListAvailable bool `json:"listAvailable"`
+	Truncated bool `json:"truncated"`
+}
+
+type JailSnapshot struct {
+	Checked string `json:"checked"`
+	Available bool `json:"available"`
+	Jails []Jail `json:"jails"`
 }
 
 // Only project the exact fields produced by security.Peer. Never pass raw
@@ -108,30 +122,120 @@ func run(ctx context.Context, name string, args ...string) (string, error) {
 	return out.buf.String(), nil
 }
 
-func Read() Report {
-	return read(run)
+type commandFunc func(context.Context, string, ...string) (string, error)
+
+// Keep separate caches for the two sources. The optional bot only needs the
+// jail counts, not a journal scan.
+func ReadJournal() Report { return readJournal(run) }
+func ReadJails() JailSnapshot { return readJails(run) }
+
+func (r Report) WithJails(j JailSnapshot) Report {
+	r.Jails,r.Fail2BanOK,r.JailsChecked=j.Jails,j.Available,j.Checked
+	return r
 }
 
-func read(command func(context.Context, string, ...string) (string, error)) Report {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+func Read() Report { return read(run) }
+func read(command commandFunc) Report {
+	return readJournal(command).WithJails(readJails(command))
+}
+
+func readJournal(command commandFunc) Report {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	r := Report{Checked: time.Now().UTC().Format("2006-01-02 15:04:05"), Recent: []Row{}}
-	journal, stop := context.WithTimeout(ctx, 2*time.Second)
-	data, err := command(journal, "journalctl", "-u", "sober-tunnel-*.service", "-u", "sober-mimic-*.service", "--since=-24h", "-n", "1000", "-r", "--no-pager", "-o", "cat")
-	stop()
+	data, err := command(ctx, "journalctl", "-u", "sober-tunnel-*.service", "-u", "sober-mimic-*.service", "--since=-24h", "-n", "1000", "-r", "--no-pager", "-o", "cat")
 	if err == nil {
 		r.JournalOK = true
 		r.parse(data)
 	}
-	for _, name := range []string{"sshd", "pasarguard", "sober-tunnel"} {
-		j := Jail{Name: name}
-		if out, err := command(ctx, "fail2ban-client", "status", name); err == nil {
-			if m := bannedLine.FindStringSubmatch(out); m != nil {
-				n, _ := strconv.Atoi(m[1])
-				j.Banned = &n
-			}
+	return r
+}
+
+var jailListLine = regexp.MustCompile("(?m)^[\x60| \\t-]*Jail list:[ \\t]*([^\\r\\n]*)$")
+var totalBannedLine = regexp.MustCompile("(?m)^[\x60| \\t-]*Total banned:[ \\t]*([0-9]{1,9})[ \\t]*$")
+var bannedIPsLine = regexp.MustCompile("(?m)^[\x60| \\t-]*Banned IP list:[ \\t]*([^\\r\\n]*)$")
+const maxListedAddresses = 50
+
+// Read only the three known jails and only when the daemon answers status.
+// One daemon query + at most three jail queries; all share a single deadline.
+// No per-address checks, database queries, filesystem writes or firewall ops.
+func readJails(command commandFunc) JailSnapshot {
+	ctx,cancel:=context.WithTimeout(context.Background(),2*time.Second)
+	defer cancel()
+	j:=JailSnapshot{Checked:time.Now().UTC().Format("2006-01-02 15:04:05"),Jails:[]Jail{}}
+	out,err:=command(ctx,"fail2ban-client","status")
+	var configured map[string]bool
+	if err==nil {
+		j.Available=true
+		if m:=jailListLine.FindStringSubmatch(out);m!=nil{
+			configured=map[string]bool{}
+			for _,name:=range strings.Split(m[1],","){configured[strings.TrimSpace(name)]=true}
 		}
-		r.Jails = append(r.Jails, j)
+	}
+	for _,name:=range []string{"sshd","pasarguard","sober-tunnel"}{
+		row:=Jail{Name:name,State:"unavailable",Addresses:[]string{}}
+		if configured!=nil&&!configured[name] {row.State="missing"} else if j.Available&&ctx.Err()==nil{
+			data,e:=command(ctx,"fail2ban-client","status",name)
+			if e==nil {parseJail(&row,data)}
+		}
+		j.Jails=append(j.Jails,row)
+	}
+	return j
+}
+
+func parseJail(j *Jail,out string) {
+	if m:=bannedLine.FindStringSubmatch(out);m!=nil{
+		n,e:=strconv.Atoi(m[1]);if e!=nil{return}
+		j.Banned=&n
+		j.State="available"
+	}
+	if m:=totalBannedLine.FindStringSubmatch(out);m!=nil{
+		n,e:=strconv.Atoi(m[1]);if e==nil{j.TotalBanned=&n}
+	}
+	if m:=bannedIPsLine.FindStringSubmatch(out);m!=nil{
+		j.ListAvailable=true
+		seen:=map[string]bool{}
+		for _,value:=range strings.Fields(m[1]){
+			addr:=normalizeBanAddress(value)
+			if addr=="" || seen[addr] {continue}
+			if len(j.Addresses)==maxListedAddresses {j.Truncated=true;break}
+			seen[addr]=true
+			j.Addresses=append(j.Addresses,addr)
+		}
+		if j.Banned!=nil && *j.Banned>len(j.Addresses) {j.Truncated=true}
+	}
+}
+
+// A jail can contain a network range as well as an individual IP. Never
+// project raw tokens, arbitrary strings, interface zones or command errors.
+func normalizeBanAddress(s string) string {
+	if a,e:=netip.ParseAddr(s);e==nil && a.Zone()==""{return a.Unmap().String()}
+	if p,e:=netip.ParsePrefix(s);e==nil && p.Addr().Zone()==""{return p.Masked().String()}
+	return ""
+}
+
+func maskAddress(s string) string {
+	if a,e:=netip.ParseAddr(s);e==nil{
+		a=a.Unmap(); bits:=64;if a.Is4(){bits=24}
+		return netip.PrefixFrom(a,bits).Masked().String()
+	}
+	if p,e:=netip.ParsePrefix(s);e==nil{
+		bits:=64;if p.Addr().Is4(){bits=24}
+		return netip.PrefixFrom(p.Addr(),min(p.Bits(),bits)).Masked().String()
+	}
+	return "hidden"
+}
+
+// The admin's default response is masked at the server, not just hidden
+// with CSS. Copy slices before masking so a full authorized request and
+// concurrent readers cannot see modified cached data.
+func (r Report) Masked() Report {
+	r.Recent=slices.Clone(r.Recent)
+	for i:=range r.Recent{r.Recent[i].IP=maskAddress(r.Recent[i].IP)}
+	r.Jails=slices.Clone(r.Jails)
+	for i:=range r.Jails{
+		r.Jails[i].Addresses=slices.Clone(r.Jails[i].Addresses)
+		for k:=range r.Jails[i].Addresses{r.Jails[i].Addresses[k]=maskAddress(r.Jails[i].Addresses[k])}
 	}
 	return r
 }

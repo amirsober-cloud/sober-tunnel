@@ -26,9 +26,10 @@ func TestLocalReport(t *testing.T) {
 		if name != "fail2ban-client" || args[0] != "status" {
 			t.Fatal("unexpected operation")
 		}
-		switch args[1] {
+		if len(args)==1 {return "Status\n|- Number of jail: 2\n`- Jail list: sshd, pasarguard\n",nil}
+	switch args[1] {
 		case "sshd":
-			return "   |- Currently banned:  12\n   |- Total banned: 100\nsecret", nil
+			return "   |- Currently banned:  12\n   |- Total banned: 100\n`- Banned IP list: 192.0.2.1 2001:db8::1 invalid-token\nsecret", nil
 		case "pasarguard":
 			return "   |- Currently banned:\t0\n", nil
 		default:
@@ -38,7 +39,7 @@ func TestLocalReport(t *testing.T) {
 	if !r.JournalOK || r.Failures != 2 || r.Replays != 1 || r.Blocks != 1 || len(r.Recent) != 3 || r.Recent[0].Count != 2 || r.Recent[0].Last != "2026-12-18 08:00:00" {
 		t.Fatalf("%+v", r)
 	}
-	if *r.Jails[0].Banned != 12 || *r.Jails[1].Banned != 0 || r.Jails[2].Banned != nil {
+	if !r.Fail2BanOK || *r.Jails[0].Banned != 12 || *r.Jails[0].TotalBanned != 100 || len(r.Jails[0].Addresses)!=2 || !r.Jails[0].Truncated || *r.Jails[1].Banned != 0 || r.Jails[2].Banned != nil || r.Jails[2].State!="missing" {
 		t.Fatal(r.Jails)
 	}
 	b, err := json.Marshal(r)
@@ -62,4 +63,33 @@ func TestBoundedReport(t *testing.T) {
 	if _, err := out.Write(make([]byte, 1<<20+1)); err == nil {
 		t.Fatal("uncapped output")
 	}
+}
+
+func TestJailScanBoundsAndMask(t *testing.T) {
+	calls:=0
+	j:=readJails(func(ctx context.Context,name string,args ...string)(string,error){
+		calls++
+		if _,ok:=ctx.Deadline();!ok{t.Fatal("unbounded jail command")}
+		if name!="fail2ban-client"||args[0]!="status"{t.Fatal("unexpected command")}
+		if len(args)==1{return "Jail list: sshd, recidive, custom, pasarguard, sober-tunnel",nil}
+		if args[1]!="sshd"&&args[1]!="pasarguard"&&args[1]!="sober-tunnel"{t.Fatal("unqualified jail queried")}
+		var b strings.Builder
+		b.WriteString("|- Currently banned: 100\n|- Total banned: 200\nBanned IP list: 2001:db8::123 203.0.113.96/28 ")
+		for i:=1;i<100;i++{fmt.Fprintf(&b,"192.0.2.%d ",i)}
+		b.WriteString(" invalid-data")
+		return b.String(),nil
+	})
+	if calls!=4 || !j.Available || len(j.Jails)!=3{t.Fatal("unexpected command budget")}
+	r:=Report{Recent:[]Row{{IP:"192.0.2.34"}},Jails:j.Jails}
+	for _,row:=range r.Jails{
+		if len(row.Addresses)!=50 || !row.Truncated || !row.ListAvailable{t.Fatal("unbounded or incomplete list not marked")}
+	}
+	m:=r.Masked()
+	if m.Recent[0].IP!="192.0.2.0/24" || m.Jails[0].Addresses[0]!="2001:db8::/64" ||
+	   m.Jails[0].Addresses[1]!="203.0.113.0/24" || r.Recent[0].IP!="192.0.2.34" || r.Jails[0].Addresses[0]!="2001:db8::123" {
+		t.Fatal("masking failed or changed cached source")
+	}
+	calls=0
+	down:=readJails(func(context.Context,string,...string)(string,error){calls++;return "",errors.New("unavailable")})
+	if calls!=1 || down.Available || down.Jails[0].Banned!=nil || down.Jails[0].State!="unavailable"{t.Fatal("unavailable daemon treated as a zero or retried")}
 }

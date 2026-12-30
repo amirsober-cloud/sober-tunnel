@@ -47,6 +47,8 @@ type AlertConfig struct {
 	// NewRelease announces a newer version published on GitHub, once per
 	// version.
 	NewRelease bool `json:"new_release"`
+	// SecurityBans is opt-in. The default does not query Fail2Ban in the background.
+	SecurityBans bool `json:"security_bans,omitempty"`
 
 	// CheckSeconds is how often the machine is sampled.
 	CheckSeconds int `json:"check_seconds"`
@@ -119,6 +121,7 @@ func (a AlertConfig) Summary() string {
 	} else {
 		b.WriteString("• New release: off\n")
 	}
+	if a.SecurityBans {b.WriteString("• Fail2Ban notifications: on (5-minute check, 30-minute cooldown)\n")}
 	fmt.Fprintf(&b, "\nChecked every %ds, repeated at most every %dm.",
 		a.CheckSeconds, a.CooldownMinutes)
 	return b.String()
@@ -173,6 +176,7 @@ func RunAlerts(ctx context.Context) {
 	// too. Only what is written from now on: the file survives restarts, and
 	// replaying it would greet an operator with an hour of old news.
 	var links linkAlerts
+	var securityBans securityBanWatch
 	lastEvent := time.Now()
 	for {
 		c := Load()
@@ -188,6 +192,7 @@ func RunAlerts(ctx context.Context) {
 		if !alerts.Enabled {
 			lastEvent = time.Now()
 			links = linkAlerts{}
+			securityBans=securityBanWatch{}
 			// Switched off; check back shortly in case it is turned on without
 			// restarting the process.
 			if !sleepCtx2(ctx, 30*time.Second) {
@@ -215,6 +220,9 @@ func RunAlerts(ctx context.Context) {
 		} else {
 			links = linkAlerts{}
 		}
+		if configured && alerts.SecurityBans {
+			msgs=append(msgs,securityBans.sample(time.Now(),manage.SecurityJails,w.lang)...)
+		} else {securityBans=securityBanWatch{}}
 		events, cut := alerthist.CollectAndRecord(lastEvent, msgs, append(w.activeConditions(tunnels), links.active()...), alerts.TunnelDown)
 		lastEvent = cut
 		for _, e := range events {

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,6 +30,11 @@ func TestQUICClientDemandMatched(t *testing.T) {
 	if transport != "quic" { t.Fatal("QUIC-only lab") }
 	loss, err := strconv.Atoi(os.Getenv("SOBER_MATCHED_LOSS"))
 	if err != nil || (loss != 0 && loss != 1 && loss != 3 && loss != 5) { t.Fatal("invalid loss") }
+	pool := 0
+	if raw := os.Getenv("SOBER_MATCHED_POOL"); raw != "" {
+		pool, err = strconv.Atoi(raw)
+		if err != nil || (pool != 0 && pool != 1) { t.Fatal("invalid diagnostic pool override") }
+	}
 	baseline, candidate := os.Getenv("SOBER_MATCHED_BASELINE"), os.Getenv("BACKPACK_CURRENT_BINARY")
 	if baseline == "" || candidate == "" || baseline == candidate { t.Fatal("two distinct binaries required") }
 	proto := "tcp"
@@ -112,6 +118,7 @@ func TestQUICClientDemandMatched(t *testing.T) {
 				BindAddr:fmt.Sprintf("127.0.0.1:%d", port), Token:randomToken(64),
 				Ports:[]string{fmt.Sprintf("%d=%s", entry, backend), fmt.Sprintf("%d=%s",tlsEntry,tlsBackend)}, TLSCert:cert, TLSKey:key}
 			ApplyPreset(&iran, preset)
+			if pool != 0 { iran.ConnectionPool = pool }
 			iran.LogLevel = "debug"
 			iran.SkipOptz = true
 			raw := pendingReverseLink(iran, "127.0.0.1", linkExtras{})
@@ -119,6 +126,7 @@ func TestQUICClientDemandMatched(t *testing.T) {
 			if err != nil { t.Fatal(err) }
 			peer, err := kharejFromLink(link, LinkApplyOptions{Name:"matched-client"})
 			if err != nil { t.Fatal(err) }
+			if pool != 0 { peer.ConnectionPool = pool }
 			peer.SkipOptz = true
 			peer.LogLevel = "debug"
 			sf, cf := filepath.Join(dir,"server.toml"), filepath.Join(dir,"client.toml")
@@ -149,9 +157,16 @@ func TestQUICClientDemandMatched(t *testing.T) {
 			t.Logf("MATCHED_CASE label=%s preset=%s channel=%d pool=%d",label,preset,iran.ChannelSize,iran.ConnectionPool)
 			tlsTarget := fmt.Sprintf("127.0.0.1:%d",tlsEntry)
 			run(t,target,label,proto,strconv.Itoa(port),tlsTarget,func(probeLabel string){matchedTLSBurst(t,tlsTarget,probeLabel,tlsConfig)})
-			// No negotiation or new signal is introduced: both peers must use the legacy protocol.
+			// The actual server process must have started the intended worker count.
+			// Both binaries run in the same disposable namespace and CPU allocation.
 			data, err := os.ReadFile(sl)
 			if err != nil { t.Fatal(err) }
+			workers := min(runtime.NumCPU(),4)
+			if build.server == candidate { workers = min(workers*2,8) }
+			if !strings.Contains(string(data), fmt.Sprintf("starting %d pairing workers",workers)) {
+				t.Errorf("missing intended server pairing workers: want %d",workers)
+			}
+			t.Logf("MATCHED_PAIR_WORKERS label=%s count=%d pool=%d", label, workers,peer.ConnectionPool)
 			if strings.Contains(string(data), "QUIC authenticated server streams enabled") {
 				t.Fatal("unexpected peer extension in client-only experiment")
 			}

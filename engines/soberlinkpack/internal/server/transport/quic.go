@@ -158,7 +158,11 @@ func (s *QuicTransport) start(g *quicGen) {
 	case first = <-handshake:
 	}
 	s.seatClient(g, first)
-	s.serveGeneration(s.forwarder(g), func() { s.handleLoop(g) })
+	// Pairing spends most of its time waiting on the already-authenticated
+	// QUIC stream. Overlap a bounded number of those waits; the forwarder
+	// limiter, queue, three-second absolute deadline and client stream cap
+	// are unchanged.
+	s.serveGeneration(s.forwarder(g), func() { s.handleLoop(g) }, quicPairingWorkers(pairingWorkers()))
 }
 
 // seatClient makes claim this generation's client, in place of whoever was.

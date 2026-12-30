@@ -181,12 +181,24 @@ func (l *lifecycle) restart(closeControl func(), next func(ctx context.Context))
 // connections: one per CPU, up to four.
 func pairingWorkers() int { return min(runtime.NumCPU(), 4) }
 
+// QUIC's pairing workers wait for I/O on one authenticated connection.
+// #108 showed 80 queued connections expiring before dequeue and 44 timing
+// out waiting for a stream at 128 concurrent users. A second bounded lane
+// overlaps that I/O, not additional user slots or QUIC stream reservations.
+// Keep the original scheduler for every other transport.
+func quicPairingWorkers(ordinary int) int {
+	return min(max(ordinary, 1)*2, 8)
+}
+
 // serveGeneration starts what a generation keeps for as long as it lives — the
 // forwarded ports and the pairing workers — whichever client is seated. See
 // clientSeat.
-func (l *lifecycle) serveGeneration(forwarder portForwarder, pair func()) {
+func (l *lifecycle) serveGeneration(forwarder portForwarder, pair func(), workers ...int) {
 	go forwarder.run()
 	n := pairingWorkers()
+	if len(workers) == 1 {
+		n = min(max(workers[0], 1), 8)
+	}
 	l.logger.Infof("starting %d pairing workers", n)
 	for i := 0; i < n; i++ {
 		go pair()

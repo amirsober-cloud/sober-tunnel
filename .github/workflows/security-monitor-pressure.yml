@@ -1,13 +1,13 @@
-name: Real Fail2Ban pressure comparison
+name: Isolate Fail2Ban cold-read pressure
 on:
   push:
-    branches: [experiment/security-monitor-pressure-v1.0.4]
+    branches: [experiment/security-monitor-diagnostic-v1.0.4]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   pressure:
-    if: github.ref_name == 'experiment/security-monitor-pressure-v1.0.4'
+    if: github.ref_name == 'experiment/security-monitor-diagnostic-v1.0.4'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -30,15 +30,19 @@ jobs:
         run: |
           docker build -t sober-security-pressure:lab - <<'DOCKER'
           FROM ubuntu:24.04
-          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban python3 iproute2 libpcap0.8t64 systemd && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban python3 iproute2 libpcap0.8t64 systemd time && rm -rf /var/lib/apt/lists/*
           DOCKER
-      - name: Measure both engines with real Fail2Ban cold and cached reads
+      - name: Compare five read modes across three fresh containers
         run: |
           set -o pipefail
-          docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --cpus 2 --memory 2g             --mount "type=bind,src=$RUNNER_TEMP/security-lab,dst=/lab,readonly"             --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly"             -e SOBER_FAIL2BAN_LAB=isolated -e GOMAXPROCS=2 sober-security-pressure:lab             bash -ec 'ip addr add 198.51.100.10/32 dev lo; /lab/security-pressure.test -test.v -test.timeout=8m -test.run "^TestSecurityMonitorRealPressureLab$"'             2>&1 | tee "$RUNNER_TEMP/security-pressure.log"
+          status=0
+          for trial in 1 2 3; do
+            docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --cpus 2 --memory 2g             --mount "type=bind,src=$RUNNER_TEMP/security-lab,dst=/lab,readonly"             --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly"             -e SOBER_FAIL2BAN_LAB=isolated -e SOBER_SECURITY_TRIAL="$trial" -e GOMAXPROCS=2 sober-security-pressure:lab             bash -ec 'ip addr add 198.51.100.10/32 dev lo; /lab/security-pressure.test -test.v -test.timeout=8m -test.run "^TestSecurityMonitorRealPressureLab$"'             2>&1 | tee "$RUNNER_TEMP/security-diagnostic-$trial.log" || status=1
+          done
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: security-pressure-evidence
-          path: ${{ runner.temp }}/security-pressure.log
+          name: security-diagnostic-evidence
+          path: ${{ runner.temp }}/security-diagnostic-*.log
           if-no-files-found: warn

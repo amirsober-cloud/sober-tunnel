@@ -1,22 +1,30 @@
-# Real Fail2Ban monitor pressure lab
+# Fail2Ban cold-read diagnostic (isolated CI only)
 
-This branch is test-only on the #116 monitor candidate. A GitHub-hosted Docker
-container is disconnected from the network and runs both actual tunnel engines,
-the candidate panel and a real Fail2Ban daemon. Three test jails contain only
-reserved documentation addresses; a no-op action executes no firewall commands.
-No production server, credentials, Telegram API, or third-party target is used.
+Two initial matched pressure runs delivered 30,720/30,720 application
+segments, but cold-burst tail latency increased on both engines. This
+diagnostic separates the cost of the same authenticated HTTP traffic from
+the real daemon reads, without changing production code or security limits.
 
-Each of four matched phases (idle/burst/burst/idle) runs 64 long-lived WSS
-streams and 32 Camouflage streams, with 40 byte-verified 32 KiB segments per
-stream. During burst phases, 64 authenticated concurrent panel API requests and
-one warm read exercise the real cache. A separate process invokes the actual
-jail-only function used by the bot; the notification gate and cooldown are
-covered by #116, not by a live Telegram send. The real daemon must see only
-one batched client process for the panel and one for the separate process (four fixed status requests each) despite
-the concurrent reads. No commands are expected in idle phases.
+Each fresh, loopback-only container has the same 2-CPU and 2-GiB limit, real
+Fail2Ban daemon with no-op synthetic jails, and 64 WSS plus 32 Camouflage
+long-lived streams. Six 20-second phases vary order across three independent
+containers: idle twice, warm panel (65 HTTP requests, zero measured daemon
+reads), cold panel (65 requests, one batch), cold bot-like process (one batch,
+no HTTP), and cold panel + bot (two batches). The pre-warm occurs outside
+measurement. The same 40 x 32 KiB verified segments per stream are offered
+each time, no retries. Measure both full-phase and fixed three-second control
+window p95/p99, lost and late (>1 s) segments. Review each repetition, not
+just workflow success.
 
-Capture each phase's application p95/p99, late (>1 s) segments, errors,
-total cgroup CPU and peak memory. A repeated material latency increase or an
-increase in late segments fails the test. Report raw values, not just green
-status. The journal inside the container is not a production journal and the
-loopback lab does not establish WAN, DPI, or production performance.
+Measure persistent process CPU (whole phase and control window) and summed
+sampled RSS for the two engines, actual panel, daemon and load/echo
+harnesses separately using /proc. GNU time measures each short-lived
+Fail2Ban client; it adds a small measurement process. RSS is not unique
+memory, cgroup memory and CPU include the entire lab, and client CPU can
+overlap its parent's accounting. The cold-bot variant exercises the
+jail-only function without Telegram API calls; it is not the whole bot.
+
+No production server, firewall rule, external traffic, user data or
+credentials are used. A clean run proves the measurements completed,
+not that the tail-latency issue is resolved. No release or runtime changes
+are part of this experiment.

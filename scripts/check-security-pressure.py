@@ -29,6 +29,8 @@ assert os.environ.get("SOBER_FAIL2BAN_LAB") == "isolated"
 assert [p["ifname"] for p in json.loads(subprocess.check_output(["ip","-j","link","show"]))] == ["lo"]
 JAILS = ("sshd","pasarguard","sober-tunnel")
 CALLS = Path("/tmp/sober-security-status-calls")
+TIMES = Path("/tmp/sober-security-client-time")
+TIMES.write_text("")
 CLIENT = "/usr/bin/fail2ban-client"
 BIN = "/lab/sober-tunnel"
 MIMIC = "/lab/sober-tunnel-mimic"
@@ -41,7 +43,7 @@ case "$*" in
   *) exit 99 ;;
 esac
 printf '%s\\n' "$*" >> /tmp/sober-security-status-calls
-exec /usr/bin/fail2ban-client "$@"
+exec /usr/bin/time -a -o /tmp/sober-security-client-time -f "${SOBER_F2B_LAB_READER:-unknown} %e %U %S %M" /usr/bin/fail2ban-client "$@"
 """)
 (WRAPPER/"fail2ban-client").chmod(0o755)
 env = dict(os.environ, PATH=str(WRAPPER)+":"+os.environ["PATH"], GOMAXPROCS="2")
@@ -104,7 +106,7 @@ def panel(root):
     jar=http.cookiejar.CookieJar()
     opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     with (root/"panel.log").open("wb") as out:
-        proc=subprocess.Popen([BIN,"--webui"],stdout=out,stderr=out,env=env)
+        proc=subprocess.Popen([BIN,"--webui"],stdout=out,stderr=out,env=dict(env,SOBER_F2B_LAB_READER="panel"))
         try:
             for _ in range(100):
                 try:
@@ -145,26 +147,73 @@ def status_request(base,cookie,reveal=False):
     return body["jailsChecked"], (time.monotonic()-started)*1000
 
 
-def security_burst(base,cookie):
-    # This subprocess models the separate monitor cache, invokes the actual
-    # jail-only function and never talks to Telegram.
-    bot=subprocess.Popen(["/lab/security-pressure.test","-test.v","-test.run","^TestSecurityMonitorBotSnapshotLab$"],env=env)
+def security_burst(base,cookie,label):
+    # Warm controls perform identical authenticated HTTP requests without
+    # daemon reads. Cold panel and cold bot can also be measured independently.
+    bot=None
+    started=time.monotonic()
+    if label in ("cold-both","cold-bot"):
+        bot=subprocess.Popen(["/lab/security-pressure.test","-test.v","-test.run","^TestSecurityMonitorBotSnapshotLab$"],
+                             env=dict(env,SOBER_F2B_LAB_READER="bot"))
     try:
-        gate=threading.Barrier(65,timeout=10)
-        def call(i):
-            gate.wait()
-            return status_request(base,cookie,i%4==0)
-        with cf.ThreadPoolExecutor(max_workers=64) as executor:
-            pending=[executor.submit(call,i) for i in range(64)]
-            gate.wait()
-            results=[p.result() for p in pending]
-        # An additional explicit warm read should not launch subprocesses.
-        results.append(status_request(base,cookie))
-        assert len({stamp for stamp,_ in results})==1
-        assert bot.wait(timeout=10)==0
-        print("SECURITY_BURST",json.dumps({"requests":len(results),"p95_ms":pct([x[1] for x in results],.95),"max_ms":max(x[1] for x in results)}),flush=True)
+        if label in ("warm-panel","cold-panel","cold-both"):
+            gate=threading.Barrier(65,timeout=10)
+            def call(i):
+                gate.wait()
+                return status_request(base,cookie,i%4==0)
+            with cf.ThreadPoolExecutor(max_workers=64) as executor:
+                pending=[executor.submit(call,i) for i in range(64)]
+                gate.wait()
+                results=[p.result() for p in pending]
+            results.append(status_request(base,cookie))
+            assert len({stamp for stamp,_ in results})==1
+            print("SECURITY_BURST",json.dumps({"phase":label,"requests":len(results),
+                  "p95_ms":pct([x[1] for x in results],.95),"max_ms":max(x[1] for x in results)}),flush=True)
+        if bot is not None:
+            assert bot.wait(timeout=10)==0
+        return (time.monotonic()-started)*1000
     finally:
-        if bot.poll() is None: bot.kill();bot.wait()
+        if bot is not None and bot.poll() is None: bot.kill();bot.wait()
+
+
+def process_metrics(groups):
+    # Every listed PID is a process in this isolated container. RSS sums
+    # include shared pages; these figures are not unique memory or host load.
+    out={}
+    for role,pids in groups.items():
+        cpu,rss=0.,0.
+        for pid in pids:
+            root=Path(f"/proc/{pid}")
+            stat=(root/"stat").read_text().rsplit(")",1)[1].split()
+            cpu+=(int(stat[11])+int(stat[12]))/os.sysconf("SC_CLK_TCK")
+            status=dict(line.split(":",1) for line in (root/"status").read_text().splitlines())
+            rss+=int(status["VmRSS"].split()[0])/1024
+        out[role]=(cpu,rss)
+    return out
+
+
+def wss_pids(panel_pid):
+    found=[]
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit(): continue
+        try:
+            if int(p.name)!=panel_pid and (p/"cmdline").read_bytes().split(b"\0")[0]==BIN.encode():
+                found.append(int(p.name))
+        except (FileNotFoundError,ProcessLookupError):
+            pass
+    assert len(found)==2, ("expected exactly the two WSS engines",found)
+    return found
+
+
+def client_times():
+    rows=[]
+    for line in TIMES.read_text().splitlines():
+        # GNU time captures even a short-lived real client interpreter.
+        role,elapsed,user,system,rss=line.split()
+        assert role in ("panel","bot")
+        rows.append({"reader":role,"elapsed_ms":float(elapsed)*1000,
+                     "cpu_ms":(float(user)+float(system))*1000,"max_rss_mib":round(int(rss)/1024,2)})
+    return rows
 
 
 def pct(values,q):
@@ -193,13 +242,23 @@ def cgroup():
     return time.monotonic(),int(stat["usage_usec"])/1e6,int((root/"memory.current").read_text())/1048576
 
 
-def phase(label,wss,port,target,root):
-    active=label.startswith("burst")
+def phase(label,wss,port,target,root,mimics):
     wss_workers,mimic_workers,segments=64,32,40
     total=wss_workers+mimic_workers
     CALLS.write_text("")
+    TIMES.write_text("")
     with panel(root) as (proc,base,cookie):
         assert not CALLS.read_text(), "panel queried Fail2Ban before an explicit request"
+        if label=="warm-panel":
+            status_request(base,cookie)
+            assert CALLS.read_text().splitlines()==["-i status"]
+            # Pre-warm outside the measured interval, then check zero extra reads.
+            CALLS.write_text("")
+            TIMES.write_text("")
+        groups={"python_harness_and_echo":[os.getpid()],"go_test_echo":[os.getppid()],
+                "panel":[proc.pid],"wss":wss_pids(proc.pid),
+                "camouflage":[p.pid for p in mimics],
+                "fail2ban_daemon":[int(Path("/var/run/fail2ban/fail2ban.pid").read_text().strip())]}
         gate=threading.Barrier(total+1,timeout=30)
         def worker(kind,idx):
             conn=None
@@ -214,7 +273,7 @@ def phase(label,wss,port,target,root):
                     conn.sendall(payload)
                     assert m.recv_exact(conn,len(payload))==payload
                     elapsed=time.monotonic()-start
-                    latencies.append(elapsed*1000)
+                    latencies.append((start,elapsed*1000))
                     time.sleep(max(0,.5-elapsed))
                 return kind,latencies,None
             except Exception as error:
@@ -226,58 +285,73 @@ def phase(label,wss,port,target,root):
             jobs=[executor.submit(worker,kind,i) for kind,n in [("wss",wss_workers),("camouflage",mimic_workers)] for i in range(n)]
             gate.wait()
             before=cgroup()
+            start_process=process_metrics(groups)
+            peak={k:v[1] for k,v in start_process.items()}
             memory=[before[2]]
             burst=None
-            # Run the cold burst while all 96 long-lived connections are
-            # already transmitting. The idle phase sleeps on the same clock.
             with cf.ThreadPoolExecutor(max_workers=1) as control:
                 time.sleep(2)
-                if active: burst=control.submit(security_burst,base,cookie)
+                window_start=process_metrics(groups)
+                tick=time.monotonic()
+                if label!="idle": burst=control.submit(security_burst,base,cookie,label)
+                window_end=None
                 while not all(job.done() for job in jobs):
                     memory.append(cgroup()[2])
+                    sample=process_metrics(groups)
+                    for k,v in sample.items(): peak[k]=max(peak[k],v[1])
+                    if window_end is None and time.monotonic()>=tick+3: window_end=sample
                     time.sleep(.2)
-                if burst is not None: burst.result()
+                duration=burst.result() if burst is not None else 0
             results=[job.result() for job in jobs]
+            final_process=process_metrics(groups)
             after=cgroup()
-        expected=["-i status"]*2 if active else []
+        assert window_end is not None
+        expected={"idle":[],"warm-panel":[],"cold-panel":["panel"],"cold-bot":["bot"],"cold-both":["panel","bot"]}[label]
         observed=CALLS.read_text().splitlines()
-        assert sorted(observed)==sorted(expected),("unexpected real daemon calls",observed)
+        assert observed==["-i status"]*len(expected),("unexpected real daemon calls",observed)
+        timing=client_times()
+        assert sorted(x["reader"] for x in timing)==sorted(expected), timing
         out={"phase":label,"actual_daemon_commands":len(observed),
+             "control_duration_ms":round(duration,3),
              "cpu_pct_one_core":round(100*(after[1]-before[1])/(after[0]-before[0]),2),
-             "peak_cgroup_mib":round(max(memory+[after[2]]),2)}
+             "peak_cgroup_mib":round(max(memory+[after[2]]),2),
+             "processes":{k:{"cpu_ms":round(1000*(final_process[k][0]-v[0]),2),
+                             "window_cpu_ms":round(1000*(window_end[k][0]-window_start[k][0]),2),
+                             "peak_rss_mib":round(max(peak[k],final_process[k][1]),2)}
+                          for k,v in start_process.items()},
+             "client_process_times":timing}
         for kind,n in [("wss",wss_workers),("camouflage",mimic_workers)]:
             selected=[(v,e) for k,v,e in results if k==kind]
-            values=[v for samples,_ in selected for v in samples]
+            samples=[v for samples,_ in selected for v in samples]
+            values=[v for _,v in samples]
+            # Sample segments started in the same fixed window in each phase.
+            window=[v for stamp,v in samples if tick<=stamp<tick+3]
             errors=[e for _,e in selected if e]
             out[kind]={"segments":len(values),"expected":n*segments,"errors":len(errors),
-                       "slow_over_1s":sum(v>1000 for v in values),"p95_ms":pct(values,.95),"p99_ms":pct(values,.99)}
+                       "slow_over_1s":sum(v>1000 for v in values),"p95_ms":pct(values,.95),"p99_ms":pct(values,.99),
+                       "window_segments":len(window),"window_p95_ms":pct(window,.95),"window_p99_ms":pct(window,.99)}
             if errors: print("SEGMENT_ERROR",kind,errors[:3],flush=True)
-        print("SECURITY_PRESSURE",json.dumps(out),flush=True)
+        print("SECURITY_DIAGNOSTIC",json.dumps(out),flush=True)
         for k in ("wss","camouflage"):
-            assert out[k]["segments"]==out[k]["expected"] and not out[k]["errors"], out
+            assert out[k]["segments"]==out[k]["expected"] and not out[k]["errors"] and out[k]["window_segments"]>0, out
         return out
 
 
 def main():
     host,port=sys.argv[1].rsplit(":",1)
     wss=(host,int(port))
+    trial=int(os.environ["SOBER_SECURITY_TRIAL"])
+    orders={1:("idle","cold-both","warm-panel","cold-panel","cold-bot","idle"),
+            2:("warm-panel","cold-bot","cold-panel","idle","cold-both","idle"),
+            3:("cold-both","cold-panel","idle","warm-panel","cold-bot","idle")}
     with tempfile.TemporaryDirectory(prefix="security-pressure-") as work, daemon(), m.EchoServer((m.DEST,0),m.Echo) as echo:
         threading.Thread(target=echo.serve_forever,daemon=True).start()
         def run(socks,target,processes):
-            rows=[]
-            for label in ("idle-1","burst-1","burst-2","idle-2"):
-                rows.append(phase(label,wss,socks,target,Path(work)))
-            for kind in ("wss","camouflage"):
-                idle=[r[kind] for r in rows if r["phase"].startswith("idle")]
-                active=[r[kind] for r in rows if r["phase"].startswith("burst")]
-                for metric,extra in (("p95_ms",5),("p99_ms",10)):
-                    # Detect a repeated, material increase rather than label
-                    # runner noise or a single outlier as a regression.
-                    if min(r[metric] for r in active)>max(r[metric] for r in idle)*1.25+extra:
-                        raise AssertionError(f"repeated {kind} {metric} regression: {idle} -> {active}")
-                if sum(r["slow_over_1s"] for r in active)>sum(r["slow_over_1s"] for r in idle):
-                    raise AssertionError(f"increased late {kind} segments: {idle} -> {active}")
-            print("SECURITY_PRESSURE_OK",flush=True)
+            print("SECURITY_TRIAL",trial,flush=True)
+            rows=[phase(label,wss,socks,target,Path(work),processes) for label in orders[trial]]
+            # Diagnostic only: don't hide tail delay behind a permissive PASS.
+            # Missing/corrupt segments and unexpected cache reads still fail.
+            print("SECURITY_DIAGNOSTIC_COMPLETE",trial,len(rows),flush=True)
         m.run_pair(MIMIC,MIMIC,echo.server_address[1],run)
         echo.shutdown()
 

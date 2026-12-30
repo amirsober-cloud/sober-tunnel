@@ -1,0 +1,44 @@
+name: Real Fail2Ban pressure comparison
+on:
+  push:
+    branches: [experiment/security-monitor-pressure-v1.0.4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pressure:
+    if: github.ref_name == 'experiment/security-monitor-pressure-v1.0.4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - name: Build candidate and isolated fixture
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
+          GOAMD64=v1 bash scripts/build.sh
+          mkdir -p "$RUNNER_TEMP/security-lab"
+          cp build/sober-tunnel build/sober-tunnel-mimic "$RUNNER_TEMP/security-lab/"
+          go test -c -o "$RUNNER_TEMP/security-lab/security-pressure.test" ./engines/soberlinkpack/internal/manage
+          python3 -m py_compile scripts/check-security-pressure.py
+      - name: Install real daemon in disposable image
+        run: |
+          docker build -t sober-security-pressure:lab - <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban python3 iproute2 libpcap0.8t64 systemd && rm -rf /var/lib/apt/lists/*
+          DOCKER
+      - name: Measure both engines with real Fail2Ban cold and cached reads
+        run: |
+          set -o pipefail
+          docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --cpus 2 --memory 2g             --mount "type=bind,src=$RUNNER_TEMP/security-lab,dst=/lab,readonly"             --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly"             -e SOBER_FAIL2BAN_LAB=isolated -e GOMAXPROCS=2 sober-security-pressure:lab             bash -ec 'ip addr add 198.51.100.10/32 dev lo; /lab/security-pressure.test -test.v -test.timeout=8m -test.run "^TestSecurityMonitorRealPressureLab$"'             2>&1 | tee "$RUNNER_TEMP/security-pressure.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-pressure-evidence
+          path: ${{ runner.temp }}/security-pressure.log
+          if-no-files-found: warn

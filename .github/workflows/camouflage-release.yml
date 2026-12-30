@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v1.0.3"]
+    tags: ["v1.0.4"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v1.0.3
+        default: v1.0.4
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.3 fixes dropped WSS and WS connection demand during transient dial reservation saturation. Bounded queued demand expires or is cancelled with its generation; established sessions, capacity limits, encryption, authentication, TLS and configuration defaults remain unchanged. The v1.0.2 comparison in run 104 completed 5376 of 5376 candidate requests and 5376 of 5376 new-client/old-server requests under 0 to 5 percent isolated packet loss, with up to 128 concurrent requests; the old client could still drop requests. Update one pair client-first after backups, then update its server; daemon restarts may interrupt sessions. QUIC, Camouflage runtime, experimental Direct and Smart Fallback changes are excluded. Both engines, compatibility, security and rollback are regression tested. Lab results do not guarantee Internet performance."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.4 reduces duplicate health-check traffic in SoberLinkPack and avoids a second redundant readiness ping in Camouflage. Identical concurrent destination probes and DNS lookups share one in-flight result; response, failure and cache handling are regression tested. The control-overhead test on v1.0.3 reduced 16 simultaneous identical control operations to one (93.75 percent fewer duplicate operations), not a 93.75 percent reduction in total data transfer. The prior v1.0.3 WSS stability fixes are retained. Transport capacity, keepalive, encryption, authentication, TLS and existing configuration defaults are unchanged. QUIC experiments, new Direct work and Smart Fallback features are not included. Validation compares both engines against exact v1.0.3 under matched isolated load, including mixed peer versions, migration and rollback. Back up files and first update one pair before wider rollout; daemon restarts may interrupt sessions. Lab results do not guarantee Internet performance."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

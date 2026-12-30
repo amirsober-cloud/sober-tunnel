@@ -143,13 +143,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name == 'experiment/control-overhead-v1.0.3' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}
+          ref: ${{ github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work
       - run: |
-          test "$(git rev-parse HEAD)" = "${{ github.ref_name == 'experiment/control-overhead-v1.0.3' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}"
+          test "$(git rev-parse HEAD)" = "${{ github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}"
           sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
           GOAMD64=v1 bash scripts/build.sh
       - uses: actions/upload-artifact@v4
@@ -161,7 +161,7 @@ jobs:
           if-no-files-found: error
 
   overhead-matched-camouflage:
-    if: github.ref_name == 'experiment/control-overhead-v1.0.3'
+    if: github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'work/release-validation'
     needs: [build, wss-matched-baseline]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -233,7 +233,7 @@ jobs:
       - name: Verify baseline and server-first rolling upgrade
         if: always()
         shell: bash
-        continue-on-error: ${{ github.ref_name != 'experiment/control-overhead-v1.0.3' }}
+        continue-on-error: ${{ github.ref_name == 'fix/wss-only-release-candidate' }}
         run: |
           sudo unshare --net -- bash -ec '
             ip link set lo up

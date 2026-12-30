@@ -1,5 +1,5 @@
 /* "Enjoying sober-tunnel?" and "Support sober-tunnel".
- * Static screens; the addresses copy on click. */
+ * Static screens with project links only. */
 
 import { brand } from '../brand.js';
 import { openScreen } from '../ui/screen.js';

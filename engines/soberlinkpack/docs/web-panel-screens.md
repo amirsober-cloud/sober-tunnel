@@ -165,7 +165,7 @@ These belong to the machine rather than to one tunnel.
 | Alerts | `#/alerts` | The alert history: what fired, when, and about which tunnel. | The alert history |
 | Health check | `#/health` | The machine-level checks — the same list the CLI runs, with the same fixes offered. Reached from the warning bar as well as directly. | Manage → Health Check |
 | Maintenance | `#/maintenance` | Update (also from an uploaded archive), restore points with roll back, and backup: download or upload one, the archives kept on this server with Test / Restore / Delete, and the off-site copy command. The fleet key stays in the menu on purpose. | 4 Backup & Restore, 8 Update |
-| Support | `#/support` | Static. Addresses copy on click. | — |
+| Support | `#/support` | Static project links; no payment or wallet addresses. | — |
 | Enjoying Backpack? | `#/star` | Static. | — |
 
 ## Keeping this page honest

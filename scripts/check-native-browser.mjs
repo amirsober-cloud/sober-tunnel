@@ -70,6 +70,14 @@ try {
   console.log('SECURITY_MONITOR_BROWSER_OK: no mount polling, masked by default, full reveal on demand, 32 cached reads, 1 batched read-only client');
   await evaluate("document.querySelector('#ovPersian').click();true");
   await until("document.querySelector('#ovUsageNote').textContent.includes('Saturday')");
+  // Support is still reachable and usable, but never renders payment details.
+  await evaluate("location.hash='/support';true");
+  await until("document.querySelector('.dlg.sup0:not(.priming)') && !document.querySelector('.dlg.sup0').hidden");
+  assert(await evaluate("!document.querySelector('.dlg.sup0 .donS,.dlg.sup0 .wal0,.dlg.sup0 [data-addr]') && !/USDT|BEP20|Toncoin|small tip/i.test(document.querySelector('.dlg.sup0').textContent)"),'Unexpected payment controls in Support');
+  assert(await evaluate("(()=>{const d=document.querySelector('.dlg.sup0');return ['GitHub','Telegram','Close'].every(s=>[...d.querySelectorAll('button')].some(b=>b.textContent.trim()===s))&&d.textContent.includes('AGPL-3.0')})()"),'Project links or attribution missing from Support');
+  await evaluate("[...document.querySelectorAll('.dlg.sup0 button')].find(b=>b.textContent.trim()==='Close').click();true");
+  await until("location.hash!=='#/support' && !document.querySelector('.dlg.sup0')");
+  console.log('SUPPORT_WALLET_REMOVAL_OK');
   await evaluate("location.hash='/assistant';true");
   await until("document.querySelector('#asJson')?.textContent.includes('sober-tunnel')");
   assert(await evaluate("!document.querySelector('#asOpen').checked && !document.querySelector('#asJson').textContent.includes('--mcp-unmasked')"),'Assistant must start masked');

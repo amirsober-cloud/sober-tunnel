@@ -305,21 +305,9 @@ TLS و زمان‌بندی؛ آپدیت تأییدشده روی کانال stabl
 
 ---
 
-## حمایت و دونیت
+## حمایت
 
-اگر بک‌پک برات مفید بود، یه ستاره یا یه دونیت کوچیک خیلی ارزشمنده. 🙏
-
-- کانال تلگرام: **[@BlackProtocols](https://t.me/BlackProtocols)**
-
-</div>
-
-| کوین | آدرس |
-|------|------|
-| **Tron (TRX)** | `TTzuUAtsEsrLgNpFVLNTyLVJVRRFNWESYc` |
-| **USDT (BEP20)** | `0xc112AE9bfF7c59dEcFb34E988A397848D3093E82` |
-| **Toncoin (TON)** | `UQD9g40QubAICJ6zPqegtCY7s-joMx2DB8aIqA0xF1aHoCDs` |
-
-<div dir="rtl">
+اگر پروژه برات مفید بود، می‌تونی ایرادها و پیشنهادها رو در مخزن پروژه ثبت کنی. فعلاً کمک مالی درخواست نمی‌شود.
 
 ## لایسنس
 

@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from security_pressure_control import pct, status_request
 
 spec = importlib.util.spec_from_file_location("mimiclab", "/scripts/check-branding-mimic.py")
 m = importlib.util.module_from_spec(spec)
@@ -134,58 +135,43 @@ def panel(root):
             except subprocess.TimeoutExpired: proc.kill();proc.wait()
 
 
-def status_request(base,cookie,reveal=False):
-    started=time.monotonic()
-    url=base+"api/security-report"+("?reveal=1" if reveal else "")
-    req=urllib.request.Request(url,headers={"Cookie":cookie})
-    with urllib.request.urlopen(req,timeout=8) as response:
-        assert response.headers.get("Cache-Control")=="no-store"
-        body=json.load(response)
-    assert body["fail2banOK"] and len(body["jails"])==3
-    for jail in body["jails"]:
-        assert jail["state"]=="available" and jail["banned"]==60
-        assert jail["truncated"] and len(jail["addresses"])==50
-        if reveal:
-            assert all("/" not in ip and ip.startswith("192.0.2.") for ip in jail["addresses"])
-        else:
-            assert set(jail["addresses"])=={"192.0.2.0/24"}
-    return body["jailsChecked"], (time.monotonic()-started)*1000
-
-
-def security_burst(base,cookie,label):
-    # Warm controls perform identical authenticated HTTP requests without
-    # daemon reads. Cold panel and cold bot can also be measured independently.
-    bot=None
-    started=time.monotonic()
-    if label in ("cold-both","cold-bot"):
-        bot=subprocess.Popen([*SERVER_PREFIX,"/lab/security-pressure.test","-test.v","-test.run","^TestSecurityMonitorBotSnapshotLab$"],
-                             env=dict(env,SOBER_F2B_LAB_READER="bot"))
+@contextlib.contextmanager
+def controller_process(base,cookie,label):
+    # Launch the HTTP driver before timing starts, separate from the Python
+    # echo/traffic interpreter and its GIL. Credentials stay in the local pipe.
+    ctl=subprocess.Popen([sys.executable,"/scripts/security_pressure_control.py"],
+                         stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT,text=True,bufsize=1,env=env)
     try:
-        if label in ("warm-panel","cold-panel","cold-both"):
-            gate=threading.Barrier(65,timeout=10)
-            def call(i):
-                gate.wait()
-                return status_request(base,cookie,i%4==0)
-            with cf.ThreadPoolExecutor(max_workers=64) as executor:
-                pending=[executor.submit(call,i) for i in range(64)]
-                gate.wait()
-                results=[p.result() for p in pending]
-            results.append(status_request(base,cookie))
-            assert len({stamp for stamp,_ in results})==1
-            print("SECURITY_BURST",json.dumps({"phase":label,"requests":len(results),
-                  "p95_ms":pct([x[1] for x in results],.95),"max_ms":max(x[1] for x in results)}),flush=True)
-        if bot is not None:
-            assert bot.wait(timeout=10)==0
-        return (time.monotonic()-started)*1000
+        ctl.stdin.write(json.dumps([base,cookie,label])+"\n")
+        ctl.stdin.flush()
+        line=ctl.stdout.readline()
+        assert line.strip()=="SECURITY_CONTROL_READY",("controller failed readiness",line)
+        print("SECURITY_CONTROL_READY",flush=True)
+        yield ctl
+        ctl.stdin.write("stop\n")
+        ctl.stdin.flush()
+        assert ctl.wait(timeout=5)==0
     finally:
-        if bot is not None and bot.poll() is None: bot.kill();bot.wait()
+        if ctl.poll() is None: ctl.kill();ctl.wait()
+        ctl.stdin.close();ctl.stdout.close()
+
+
+def trigger_control(ctl):
+    ctl.stdin.write("go\n")
+    ctl.stdin.flush()
+    for line in ctl.stdout:
+        print(line.rstrip(),flush=True)
+        if line.startswith("SECURITY_CONTROL_DONE "):
+            return json.loads(line.split(" ",1)[1])["duration_ms"]
+    raise RuntimeError("separate controller exited before completing")
 
 
 def assert_cpu_isolation(groups):
     # All persistent threads, not just their process leaders, must have
     # non-overlapping logical-CPU masks. Children inherit the launcher mask.
     for role,pids in groups.items():
-        expected=LOAD_CPUS if role in ("python_harness_and_echo","go_test_echo") else SERVER_CPUS
+        expected=LOAD_CPUS if role in ("python_harness_and_echo","go_test_echo","control_driver") else SERVER_CPUS
         for pid in pids:
             assert os.sched_getaffinity(pid)==expected,(role,pid,os.sched_getaffinity(pid),expected)
             for task in Path(f"/proc/{pid}/task").iterdir():
@@ -238,9 +224,6 @@ def client_times():
     return rows
 
 
-def pct(values,q):
-    a=sorted(values)
-    return round(a[int(q*(len(a)-1))],3) if a else None
 
 
 def socks_dial(port,target):
@@ -269,7 +252,7 @@ def phase(label,wss,port,target,root,mimics):
     total=wss_workers+mimic_workers
     CALLS.write_text("")
     TIMES.write_text("")
-    with panel(root) as (proc,base,cookie):
+    with panel(root) as (proc,base,cookie), controller_process(base,cookie,label) as ctl:
         assert not CALLS.read_text(), "panel queried Fail2Ban before an explicit request"
         if label=="warm-panel":
             status_request(base,cookie)
@@ -278,7 +261,7 @@ def phase(label,wss,port,target,root,mimics):
             CALLS.write_text("")
             TIMES.write_text("")
         groups={"python_harness_and_echo":[os.getpid()],"go_test_echo":[os.getppid()],
-                "panel":[proc.pid],"wss":wss_pids(proc.pid),
+                "control_driver":[ctl.pid],"panel":[proc.pid],"wss":wss_pids(proc.pid),
                 "camouflage":[p.pid for p in mimics],
                 "fail2ban_daemon":[int(Path("/var/run/fail2ban/fail2ban.pid").read_text().strip())]}
         assert_cpu_isolation(groups)
@@ -316,7 +299,7 @@ def phase(label,wss,port,target,root,mimics):
                 time.sleep(2)
                 window_start=process_metrics(groups)
                 tick=time.monotonic()
-                if label!="idle": burst=control.submit(security_burst,base,cookie,label)
+                burst=control.submit(trigger_control,ctl)
                 window_end=None
                 while not all(job.done() for job in jobs):
                     memory.append(cgroup()[2])

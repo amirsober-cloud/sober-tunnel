@@ -1,4 +1,4 @@
-name: Fail2Ban separated logical CPU pressure
+name: Fail2Ban separate HTTP and traffic interpreters
 on:
   push:
     branches: [experiment/security-monitor-diagnostic-v1.0.4]
@@ -25,7 +25,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/security-lab"
           cp build/sober-tunnel build/sober-tunnel-mimic "$RUNNER_TEMP/security-lab/"
           go test -c -o "$RUNNER_TEMP/security-lab/security-pressure.test" ./engines/soberlinkpack/internal/manage
-          python3 -m py_compile scripts/check-security-pressure.py
+          python3 -m py_compile scripts/check-security-pressure.py scripts/security_pressure_control.py
           cat > "$RUNNER_TEMP/security-lab/wss-on-server-cpus" <<'SH'
           #!/bin/sh
           exec taskset -c "$SOBER_SERVER_CPUS" /lab/sober-tunnel "$@"
@@ -41,7 +41,7 @@ jobs:
           FROM ubuntu:24.04
           RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban python3 iproute2 libpcap0.8t64 systemd time util-linux && rm -rf /var/lib/apt/lists/*
           DOCKER
-      - name: Compare five read modes with disjoint CPU masks
+      - name: Compare five read modes with separate HTTP driver
         run: |
           set -o pipefail
           # Select actual allowed logical CPUs, not assumed numeric IDs.

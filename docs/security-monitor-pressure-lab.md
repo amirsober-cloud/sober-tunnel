@@ -42,3 +42,15 @@ Memory is still measured as a shared 2-GiB lab cgroup and per-process RSS.
 Distinct logical CPUs are not a guarantee of isolated physical cores or
 host scheduling. Compare the same 18 phases to the earlier shared-CPU run.
 Production code, monitor TTL, read timeout and security are unchanged.
+
+## Separate HTTP driver follow-up
+
+CPU affinity alone did not remove the initial test-tail spike. The daemon
+and actual client used little CPU, while the Python load and echo interpreter
+consumed around two seconds of CPU during the first simultaneous read.
+Keep the same CPU masks and the exact phase/load data, but start a separate
+HTTP/bot driver process before timing each phase. A private stdin pipe sends
+the ephemeral local cookie and triggers the read; the process remains alive
+until measurement finishes, allowing separate process CPU and RSS samples.
+The data generator and echo no longer share their Python interpreter/GIL
+with the control requests. Assert all 36 masks and all 18 control handshakes.

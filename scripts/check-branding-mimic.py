@@ -66,7 +66,7 @@ def roundtrip(port, echo_port, payload=PAYLOAD, timeout=3, on_connect_request=No
         assert recv_exact(sock, len(payload)) == payload
 
 
-def run_pair(egress, ingress, echo_port, after_ready=None, relay=None):
+def run_pair(egress, ingress, echo_port, after_ready=None, relay=None, confirm_tcp=False, before_start=None, expect_ready=True):
     # Both configs remain the same bytes across execution, including the token.
     with tempfile.TemporaryDirectory(prefix="sober-branding-") as work:
         root = pathlib.Path(work)
@@ -87,9 +87,15 @@ def run_pair(egress, ingress, echo_port, after_ready=None, relay=None):
                 "endpoints": [{"target": f"127.0.0.1:{endpoint}", "mimic": "tls"}]
             }]
         }))
+        if confirm_tcp:
+            cfg = json.loads(hub.read_text())
+            cfg["foreign_nodes"][0]["confirm_tcp_connect"] = True
+            hub.write_text(json.dumps(cfg))
         original = {p: p.read_bytes() for p in (foreign, hub)}
         processes = []
         try:
+            if before_start is not None:
+                before_start(listen)
             for binary, cfg in [(egress, foreign), (ingress, hub)]:
                 subprocess.run([binary, "--check-config", "--config", str(cfg)], check=True)
                 log = root / (cfg.stem + ".log")
@@ -98,16 +104,17 @@ def run_pair(egress, ingress, echo_port, after_ready=None, relay=None):
                         [binary, "--foreground", "--config", str(cfg)], cwd=work,
                         stdout=stream, stderr=subprocess.STDOUT,
                         env={**os.environ, "GOMAXPROCS": "2"} if after_ready else None))
-            deadline = time.monotonic() + 30
-            while True:
-                assert all(p.poll() is None for p in processes), "daemon exited"
-                try:
-                    roundtrip(socks, echo_port)
-                    break
-                except (OSError, AssertionError, KeyError) as error:
-                    if time.monotonic() > deadline:
-                        raise AssertionError("old/new SOCKS traffic did not recover") from error
-                    time.sleep(.2)
+            if expect_ready:
+                deadline = time.monotonic() + 30
+                while True:
+                    assert all(p.poll() is None for p in processes), "daemon exited"
+                    try:
+                        roundtrip(socks, echo_port)
+                        break
+                    except (OSError, AssertionError, KeyError) as error:
+                        if time.monotonic() > deadline:
+                            raise AssertionError("old/new SOCKS traffic did not recover") from error
+                        time.sleep(.2)
             if after_ready is not None:
                 after_ready(socks, echo_port, processes)
             for p, expected in original.items():

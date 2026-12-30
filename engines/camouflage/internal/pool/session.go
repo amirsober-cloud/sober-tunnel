@@ -25,6 +25,8 @@ type YamuxSession struct {
 	session      *yamux.Session
 	state        int32 // Atomic state: Active vs Draining
 
+	confirmTCPConnect bool // immutable after admission; capability belongs to this physical session
+
 	// Atomic counters for real-time bandwidth calculation (Bytes). bytesTransferred
 	// is reset every health interval for the Mbps gauge; cumulativeBytes is never
 	// reset and drives the lifecycle transfer budget.
@@ -119,6 +121,9 @@ type monitoredStream struct {
 
 	stallState // only used when the pool watches its streams (see stall.go)
 }
+
+// TCPConnectConfirmed is true only when this stream belongs to a session that advertised support.
+func (m *monitoredStream) TCPConnectConfirmed() bool { return m.parent.confirmTCPConnect }
 
 // Close cancels the stream context so a goroutine blocked in the rate limiter's
 // WaitN returns promptly instead of waiting out the full token delay.

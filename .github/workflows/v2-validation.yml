@@ -1,7 +1,7 @@
 name: Validate v2 integration
 on:
   push:
-    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, fix/engine-header-lifecycle-v1.0.4]
+    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/camouflage-confirmed-socks-v1.0.4]
   workflow_dispatch:
     inputs:
       branding_soak:
@@ -132,6 +132,9 @@ jobs:
         run: |
           go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/server/transport -run '^TestOrdinaryHTTPIdleClosesWithoutClosingUpgradedWSS$'
           go test -race -v -count=10 -timeout 4m ./engines/camouflage/internal/egress -run '^TestLogical(StreamIncompleteHeaderTimesOut|UDPStreamSurvivesHeaderDeadline|TCPHeaderClearsDeadlineBeforeDial)$'
+      - name: Confirm destination status and strict peer negotiation
+        run: |
+          go test -race -v -count=10 -timeout 4m ./engines/camouflage/config ./engines/camouflage/internal/ingress ./engines/camouflage/internal/egress ./engines/camouflage/internal/pool -run '^(TestConfirmedSOCKS|TestTCPConfirmation|TestConfirmedTCPConfig)'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel
@@ -141,19 +144,19 @@ jobs:
           find engines/soberlinkpack/internal/webui/panel/js -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -n1 sh -c 'node --input-type=module --check < "$0"'
           node engines/soberlinkpack/internal/webui/paneltest/mimic-form.test.mjs
   wss-matched-baseline:
-    if: (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4'))
+    if: (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name == 'fix/engine-header-lifecycle-v1.0.4' && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}
+          ref: ${{ github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4' && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work
       - run: |
-          test "$(git rev-parse HEAD)" = "${{ github.ref_name == 'fix/engine-header-lifecycle-v1.0.4' && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}"
+          test "$(git rev-parse HEAD)" = "${{ github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4' && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}"
           sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
           GOAMD64=v1 bash scripts/build.sh
       - uses: actions/upload-artifact@v4
@@ -165,7 +168,7 @@ jobs:
           if-no-files-found: error
 
   overhead-matched-camouflage:
-    if: (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4') || github.ref_name == 'work/release-validation'
+    if: (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4') || github.ref_name == 'work/release-validation'
     needs: [build, wss-matched-baseline]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -192,8 +195,39 @@ jobs:
             python3 -u "$1" "$2" "$3" --isolated-netns --soak-seconds 120
           ' bash "$PWD/scripts/check-branding-mimic.py" "$PWD/stable-build/sober-tunnel-mimic" "$PWD/build/sober-tunnel-mimic"
 
+  confirmed-socks-lab:
+    if: github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'
+    needs: [build, wss-matched-baseline]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        loss: [0, 1, 3, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: wss-stable-binary
+          path: stable-build
+      - name: Compare target connection status and matched load
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          chmod +x build/sober-tunnel-mimic stable-build/sober-tunnel-mimic
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            ip address add 198.51.100.10/32 dev lo
+            python3 -u "$1" "$2" "$3" --isolated-netns --loss "$4"
+          ' bash "$PWD/scripts/check-confirmed-socks.py" "$PWD/stable-build/sober-tunnel-mimic" "$PWD/build/sober-tunnel-mimic" "${{ matrix.loss }}"
+
   wss-matched-release:
-    if: (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4'))
+    if: (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'))
     needs: [build, wss-matched-baseline]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -352,7 +386,7 @@ jobs:
           '
 
   resilience:
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4'
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'
     name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -393,7 +427,7 @@ jobs:
   branding-migration:
     # One manual validation on a new GitHub-hosted VM only. It tests the old
     # updater against the new source layout without touching a real VPS.
-    if: github.event_name == 'workflow_dispatch' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4'))
+    if: github.event_name == 'workflow_dispatch' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -446,7 +480,7 @@ jobs:
           sudo bash scripts/test-branding-systemd.sh "$RUNNER_TEMP/branding-old-updater.test" "$RUNNER_TEMP/branding-old-bin/sober-tunnel" "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" "$PWD/build/sober-tunnel" "$PWD/build/sober-tunnel-mimic" --disposable-runner
 
       - name: Compare old and new Camouflage under sustained load
-        if: inputs.branding_soak || github.ref_name == 'experiment/sober-branding' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4'))
+        if: inputs.branding_soak || github.ref_name == 'experiment/sober-branding' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'))
         run: |
           test "${{ runner.environment }}" = github-hosted
           sudo unshare --net -- bash -ec '
@@ -456,7 +490,7 @@ jobs:
           ' bash "$PWD/scripts/check-branding-mimic.py" "$RUNNER_TEMP/branding-old-bin/sober-tunnel-mimic" "$PWD/build/sober-tunnel-mimic"
 
       - name: Repeat authentication, replay and admission tests with race detector
-        if: inputs.branding_soak || github.ref_name == 'experiment/sober-branding' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'fix/engine-header-lifecycle-v1.0.4'))
+        if: inputs.branding_soak || github.ref_name == 'experiment/sober-branding' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/control-overhead-v1.0.3' || github.ref_name == 'experiment/camouflage-confirmed-socks-v1.0.4'))
         run: go test -race -count=1 -timeout 4m ./internal/admission ./internal/connection ./engines/camouflage/security ./engines/camouflage/internal/admission ./engines/camouflage/internal/securestream ./engines/soberlinkpack/internal/utils/acceptloop
 
   quality-recovery:

@@ -82,6 +82,9 @@ type ForeignNode struct {
 	TargetIP       string    `json:"target_ip"`
 	TargetPort     int       `json:"target_port"`
 	LocalSocksPort int       `json:"local_socks_port"`
+
+	ConfirmTCPConnect bool `json:"confirm_tcp_connect,omitempty"` // experimental: wait for egress destination confirmation
+
 	// SocksBind is the address the local SOCKS5 listener binds to. Default
 	// "127.0.0.1" keeps it private to the host (the X-UI/Xray colocated case). Set
 	// it to the container's veth IP (or "0.0.0.0") when the hub runs in a container
@@ -207,6 +210,9 @@ func (c *AppConfig) Validate() error {
 		}
 		aliases, socks, tuns := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, n := range c.ForeignNodes {
+			if n.ConfirmTCPConnect && n.Resume {
+				return errors.New("confirm_tcp_connect is not supported with resume yet")
+			}
 			if n.Alias == "" || aliases[n.Alias] {
 				return errors.New("missing or duplicate node alias")
 			}

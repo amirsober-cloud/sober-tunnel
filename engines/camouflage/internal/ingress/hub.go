@@ -196,7 +196,11 @@ func handleTCPConnect(localConn net.Conn, targetDest, nodeAlias string, hubManag
 		return
 	}
 	defer stream.Close()
-	// This confirms the local stream allocation, not the remote target dial.
+	if capable, ok := stream.(interface{ TCPConnectConfirmed() bool }); ok && capable.TCPConnectConfirmed() {
+		handleConfirmedTCPConnect(localConn, stream, targetDest, confirmedConnectTimeout)
+		return
+	}
+	// Legacy peer: this confirms local stream allocation, not the remote target dial.
 	_ = localConn.SetWriteDeadline(time.Now().Add(handshakeTimeout))
 	if err := sendSocksReply(localConn, repSuccess, net.IPv4zero, 0); err != nil {
 		return

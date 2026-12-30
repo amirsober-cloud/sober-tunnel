@@ -114,3 +114,17 @@ func TestHTTPDecoyDefaults(t *testing.T) {
 		t.Fatalf("disabled http_decoy_port = %d, want -1", cfg.HTTPDecoyPort)
 	}
 }
+
+func TestConfirmedTCPConfigRejectsResumeCombination(t *testing.T) {
+	cfg, err := parseConfig([]byte(`{"role":"iran","foreign_nodes":[{"alias":"a","local_socks_port":40001,"auth_token":"1234567890123456","target_ip":"192.0.2.1","confirm_tcp_connect":true,"resume":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err == nil || err.Error() != "confirm_tcp_connect is not supported with resume yet" {
+		t.Fatalf("validation=%v", err)
+	}
+	cfg.ForeignNodes[0].Resume = false
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

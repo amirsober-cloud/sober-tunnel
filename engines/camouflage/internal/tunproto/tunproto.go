@@ -25,9 +25,11 @@ import (
 
 // Stream types (first byte of every logical stream).
 const (
-	StreamTCP       byte = 0x01
-	StreamUDP       byte = 0x03
-	StreamSpeedtest byte = 0x05 // [0x05][dir 1B][u16 seconds] then random data
+	StreamTCP                  byte = 0x01
+	StreamUDP                  byte = 0x03
+	StreamSpeedtest            byte = 0x05 // [0x05][dir 1B][u16 seconds] then random data
+	StreamTCPConfirmCapability byte = 0x09 // response: version 1
+	StreamTCPConfirmed         byte = 0x0a // TCP header, then status byte from egress, then raw bytes
 )
 
 // Speedtest directions (from the hub's perspective).
@@ -91,14 +93,26 @@ func ReadStreamType(r io.Reader) (byte, error) {
 
 // WriteTCPHeader writes [StreamTCP][u16 len][target].
 func WriteTCPHeader(w io.Writer, target string) error {
+	return writeTCPHeader(w, StreamTCP, target)
+}
+
+// WriteConfirmedTCPHeader is used only after capability confirmation on the same physical session.
+func WriteConfirmedTCPHeader(w io.Writer, target string) error {
+	return writeTCPHeader(w, StreamTCPConfirmed, target)
+}
+
+func writeTCPHeader(w io.Writer, kind byte, target string) error {
 	if len(target) == 0 || len(target) > maxTargetLen {
 		return errTargetLen
 	}
 	buf := make([]byte, 1+2+len(target))
-	buf[0] = StreamTCP
+	buf[0] = kind
 	binary.BigEndian.PutUint16(buf[1:3], uint16(len(target)))
 	copy(buf[3:], target)
-	_, err := w.Write(buf)
+	n, err := w.Write(buf)
+	if err == nil && n != len(buf) {
+		err = io.ErrShortWrite
+	}
 	return err
 }
 

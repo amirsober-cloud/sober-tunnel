@@ -88,6 +88,9 @@ type NodePool struct {
 	watch          *stallLog    // adaptive TCP pool: logs streams that stand still (stall.go)
 	replacement    replacementPolicy
 	evaluated      time.Time // the last health check; only that check touches it
+
+	confirmTCPConnect bool // experimental TCP-only capability probe before admission
+
 	// Monitoring only: no admission/scheduling decision reads these counters.
 	admissionOK, admissionFailed atomic.Uint64
 	hadLive                      bool // all following fields guarded by mu
@@ -146,6 +149,8 @@ func newNodePool(cfg config.ForeignNode, label string, minConns, maxConns int, d
 		gate:           gate,
 		adaptive:       lost != nil,
 		lost:           lost,
+
+		confirmTCPConnect: label == "tcp" && cfg.ConfirmTCPConnect && !cfg.Resume,
 	}
 	if pool.adaptive && label == "tcp" {
 		pool.watch = newStallLog(cfg.Alias, label)
@@ -655,6 +660,15 @@ func (np *NodePool) dialFor(old *YamuxSession) bool {
 		if old != nil && !wrappedSession.quality.confirmed() {
 			wrappedSession.Close()
 			return true
+		}
+		if np.confirmTCPConnect {
+			supported, err := probeTCPConfirmation(rawYamuxSession, tcpConfirmationProbeTimeout)
+			if err != nil || !supported {
+				wrappedSession.Close()
+				slog.Debug("TCP confirmation required but peer did not confirm support", "node", np.Alias, "err", err)
+				return false
+			}
+			wrappedSession.confirmTCPConnect = true
 		}
 		wrappedSession.watched = np.watch // before any stream can open on it
 

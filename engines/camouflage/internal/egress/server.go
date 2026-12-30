@@ -429,6 +429,11 @@ func handleLogicalStreamWithHeaderTimeout(stream net.Conn, registry *resumestrea
 			handedOff = registry.Accept(stream, handleLogicalStream) == nil
 		}
 		return
+	case tunproto.StreamTCPConfirmCapability:
+		// Only authenticated mux streams reach this dispatcher. No target is opened.
+		_ = tunproto.WriteTCPConfirmationCapability(stream)
+	case tunproto.StreamTCPConfirmed:
+		handleTCPStreamWithConfirmation(stream, true, safeDialTarget)
 	case tunproto.StreamTCP:
 		handleTCPStream(stream)
 	case tunproto.StreamUDP:
@@ -445,6 +450,10 @@ func handleLogicalStreamWithHeaderTimeout(stream net.Conn, registry *resumestrea
 
 // handleTCPStream reads the target address and pipes data to the internet.
 func handleTCPStream(stream net.Conn) {
+	handleTCPStreamWithConfirmation(stream, false, safeDialTarget)
+}
+
+func handleTCPStreamWithConfirmation(stream net.Conn, confirm bool, dial func(string) (net.Conn, error)) {
 	targetAddr, err := tunproto.ReadTCPTarget(stream)
 	if err != nil {
 		return
@@ -456,14 +465,20 @@ func handleTCPStream(stream net.Conn) {
 
 	// SSRF-safe dial: resolve once, vet the address, and dial that exact IP
 	// (no second lookup -> no DNS rebinding). Fails closed on resolution errors.
-	remoteConn, err := safeDialTarget(targetAddr)
+	remoteConn, err := dial(targetAddr)
 	if err != nil {
 		if errors.Is(err, errBlockedTarget) {
 			slog.Warn("blocked SSRF attempt (TCP)", "target", targetAddr, "err", err)
 		}
+		if confirm {
+			_ = tunproto.WriteTCPConfirmation(stream, false)
+		}
 		return
 	}
 	defer remoteConn.Close()
+	if confirm && tunproto.WriteTCPConfirmation(stream, true) != nil {
+		return
+	}
 
 	resumestream.Relay(remoteConn, stream)
 }

@@ -127,14 +127,6 @@ edit-node، …)؛ بعد از ویرایشِ کانفیگ، `docker restart cam
     cd sober-tunnel/engines/camouflage
     make build-linux        # x86_64  (برای هر دو معماری: make all)
 
-## ☕ حمایت و کمک مالی
+## حمایت
 
-اگر این پروژه برای حفظ اینترنت آزاد به دردت خورد و خواستی از ادامه‌ی توسعه‌اش حمایت کنی، می‌توانی به تیم یک قهوه مهمان بدهی!
-
-**آدرس‌های کیف پول (USDT / Tether):**
-- **TRC20 (ترون):** TRhwZFoHRZ9oux4emFXTj63aib9nuC2J2J
-- **BEP20 (BSC):** 0x051e31cb70076854C0b62F816d5a89D3def4A22E
-- **ERC20 (اتریوم):** 0x051e31cb70076854C0b62F816d5a89D3def4A22E
-- **TON (The Open Network):** UQCqq0wYNDVhq9AXAZ5vOQ2ZgMmP6O0UTgvU1YhNeIpkUp1s
-
-ممنون از حمایتت! 🙏
+فعلاً کمک مالی برای این نسخه درخواست نمی‌شود.

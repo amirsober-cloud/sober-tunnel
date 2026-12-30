@@ -98,11 +98,6 @@ edit-node……）；改配置后用 `docker restart camouflage` 生效。
     cd sober-tunnel/engines/camouflage
     make all        # linux amd64 + arm64
 
-## ☕ 支持
+## 支持
 
-如果这个项目对维护自由开放的互联网有帮助，欢迎给团队买杯咖啡（USDT）：
-- **TRC20:** TRhwZFoHRZ9oux4emFXTj63aib9nuC2J2J
-- **BEP20 / ERC20:** 0x051e31cb70076854C0b62F816d5a89D3def4A22E
-- **TON:** UQCqq0wYNDVhq9AXAZ5vOQ2ZgMmP6O0UTgvU1YhNeIpkUp1s
-
-感谢支持！🙏
+此发行版暂不接受捐赠。

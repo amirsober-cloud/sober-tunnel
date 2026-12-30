@@ -128,14 +128,6 @@ If you wish to compile the static binary manually:
     cd sober-tunnel/engines/camouflage
     make build-linux
 
-## ☕ Support & Donate
+## Support
 
-If you found this project helpful for maintaining a free and open internet, and you want to support further development, consider buying the team a coffee!
-
-**USDT (Tether) Donation Addresses:**
-- **TRC20 (Tron):** TRhwZFoHRZ9oux4emFXTj63aib9nuC2J2J
-- **BEP20 (BSC):** 0x051e31cb70076854C0b62F816d5a89D3def4A22E
-- **ERC20 (Ethereum):** 0x051e31cb70076854C0b62F816d5a89D3def4A22E
-- **TON (The Open Network):** UQCqq0wYNDVhq9AXAZ5vOQ2ZgMmP6O0UTgvU1YhNeIpkUp1s
-
-Thank you for your support!
+No donations are requested for this distribution.

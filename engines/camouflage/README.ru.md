@@ -99,11 +99,6 @@ shell, но любую подкоманду можно выполнить чер
     cd sober-tunnel/engines/camouflage
     make all        # linux amd64 + arm64
 
-## ☕ Поддержка
+## Поддержка
 
-Если проект помог вам сохранить свободный интернет — можно угостить команду кофе (USDT):
-- **TRC20:** TRhwZFoHRZ9oux4emFXTj63aib9nuC2J2J
-- **BEP20 / ERC20:** 0x051e31cb70076854C0b62F816d5a89D3def4A22E
-- **TON:** UQCqq0wYNDVhq9AXAZ5vOQ2ZgMmP6O0UTgvU1YhNeIpkUp1s
-
-Спасибо за поддержку! 🙏
+В этой сборке пожертвования не запрашиваются.

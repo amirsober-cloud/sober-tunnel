@@ -1,6 +1,6 @@
 <div class="dlg glass smart-standby" role="dialog" aria-modal="true" aria-labelledby="smart-standby-title">
-  <header class="smart-head"><h2 id="smart-standby-title">Smart Fallback <small>Experimental setup preview</small></h2><button type="button" data-close aria-label="Close">×</button></header>
-  <div class="smart-steps" aria-label="Setup steps">1 Direction · 2 Tunnel details · 3 Review</div>
+  <header class="smart-head"><h2 id="smart-standby-title">Smart Fallback <small>Experimental inactive draft</small></h2><button type="button" data-close aria-label="Close">×</button></header>
+  <div class="smart-steps" aria-label="Setup steps">1 Direction · 2 Side · 3 Tunnel details · 4 Review / draft</div>
   <div data-smart-step="direction">
     <h3>Which direction should the backup use?</h3>
     <p>Choose the direction of your separate backup tunnel first. The same services will be retained.</p>
@@ -9,6 +9,16 @@
       <button type="button" data-direction="direct">Direct <small>Awaiting independent validation</small></button>
     </div>
     <p data-direction-notice role="status"></p>
+  </div>
+  <div data-smart-step="side" hidden>
+    <h3>Which machine is this?</h3>
+    <p>Save the backup draft on the server exposing the service; import its encrypted Setup Link on the existing paired client.</p>
+    <div class="smart-choices">
+      <button type="button" data-smart-side="server">Reverse server (Iran)</button>
+      <button type="button" data-smart-side="client">Reverse client (Kharej)</button>
+    </div>
+    <button type="button" data-smart-side-back>Back</button>
+    <p data-smart-side-error role="alert"></p>
   </div>
   <div data-smart-step="details" hidden>
     <h3>Reverse backup tunnel</h3>
@@ -30,6 +40,20 @@
     <p>One service-port owner. The backup is inactive for application traffic until primary failure; stable primary recovery triggers return. Activation is not available in this experimental preview.</p>
     <dl data-smart-summary></dl>
     <p data-smart-review-notice role="status"></p>
-    <div class="smart-buttons"><button type="button" data-smart-back-details>Back</button><button type="button" data-close>Done</button></div>
+    <div class="smart-buttons"><button type="button" data-smart-back-details>Back</button><button type="button" data-smart-save>Save inactive draft &amp; Setup Link</button></div>
+    <p data-smart-save-error role="alert"></p>
+  </div>
+  <div data-smart-step="import" hidden>
+    <h3>Import a paired backup draft</h3>
+    <label>Existing Reverse WSS client <select data-smart-peer><option value="">Select the existing client</option></select></label>
+    <label>Encrypted Smart Fallback Setup Link <textarea data-smart-link rows="4" autocomplete="off" spellcheck="false"></textarea></label>
+    <p>Only import the link received securely from the corresponding server. It expires in 15 minutes; this does not create or start a tunnel.</p>
+    <div class="smart-buttons"><button type="button" data-smart-import-back>Back</button><button type="button" data-smart-import>Save inactive peer draft</button></div>
+    <p data-smart-import-error role="alert"></p>
+  </div>
+  <div data-smart-step="saved" hidden>
+    <h3>Inactive draft saved</h3><p data-smart-saved-info role="status"></p>
+    <div data-smart-export hidden><label>Encrypted Setup Link (expires in 15 minutes)<textarea data-smart-export-link readonly rows="4" spellcheck="false"></textarea></label><p>Send this only to the administrator of the paired primary client. Reopen and save the same draft to refresh the link.</p></div>
+    <button type="button" data-close>Done</button>
   </div>
 </div>

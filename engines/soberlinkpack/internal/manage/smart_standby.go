@@ -42,30 +42,35 @@ type SmartStandbyPlan struct {
 // SmartStandbyPreviewFor loads only the named, existing tunnel and produces a
 // read-only plan. No files are generated and no remote node is contacted.
 func SmartStandbyPreviewFor(req SmartStandbyRequest) (SmartStandbyPlan, error) {
+	_, plan, err := loadSmartStandbyServer(req)
+	return plan, err
+}
+
+// Load and validate a single snapshot of the saved primary; draft creation
+// reuses the same snapshot rather than validating a different config.
+func loadSmartStandbyServer(req SmartStandbyRequest) (TunnelSpec, SmartStandbyPlan, error) {
 	if req.Direction != "reverse" {
-		return SmartStandbyPlan{}, fmt.Errorf("Direct Smart Fallback is not qualified yet; choose Reverse")
+		return TunnelSpec{}, SmartStandbyPlan{}, fmt.Errorf("Direct Smart Fallback is not qualified yet; choose Reverse")
 	}
 	t, ok := Find(req.Name)
 	if !ok {
-		return SmartStandbyPlan{}, fmt.Errorf("saved primary tunnel not found")
+		return TunnelSpec{}, SmartStandbyPlan{}, fmt.Errorf("saved primary tunnel not found")
 	}
 	if IsDirectKind(t) || IsNativeKind(t) {
-		return SmartStandbyPlan{}, fmt.Errorf("the chosen primary is not a Reverse tunnel")
+		return TunnelSpec{}, SmartStandbyPlan{}, fmt.Errorf("the chosen primary is not a Reverse tunnel")
 	}
 	s, err := LoadSpec(req.Name)
 	if err != nil {
-		return SmartStandbyPlan{}, fmt.Errorf("cannot read the saved primary settings")
+		return TunnelSpec{}, SmartStandbyPlan{}, fmt.Errorf("cannot read the saved primary settings")
 	}
 	plan, err := buildSmartStandbyPlan(req, s)
 	if err != nil {
-		return SmartStandbyPlan{}, err
+		return TunnelSpec{}, SmartStandbyPlan{}, err
 	}
-	// A preview is not a port reservation. Check existing definitions and
-	// listeners conservatively; the future activation must recheck both.
 	if portClash("server", plan.BackupBind, "") != "" || PortInUse(strconv.Itoa(req.BackupPort)) {
-		return SmartStandbyPlan{}, fmt.Errorf("backup control port is already in use; choose another")
+		return TunnelSpec{}, SmartStandbyPlan{}, fmt.Errorf("backup control port is already in use; choose another")
 	}
-	return plan, nil
+	return s, plan, nil
 }
 
 func buildSmartStandbyPlan(req SmartStandbyRequest, s TunnelSpec) (SmartStandbyPlan, error) {

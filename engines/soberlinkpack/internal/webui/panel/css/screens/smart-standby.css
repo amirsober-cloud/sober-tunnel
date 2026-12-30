@@ -7,3 +7,5 @@
 .smart-standby label{display:grid;gap:5px;font-size:13px;margin:12px 0}.smart-standby .smart-choices,.smart-standby .smart-buttons{display:flex;gap:12px;flex-wrap:wrap}
 .smart-standby .smart-choices button{flex:1;text-align:left}.smart-standby .smart-timers{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}.smart-standby dl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:8px;font-size:13px}
 .smart-standby dd{margin:0;overflow-wrap:anywhere}.smart-standby [role=alert]{color:var(--wr)}
+
+.smart-standby textarea{font:inherit;color:var(--tx);background:var(--sunk);border:1px solid var(--ln);border-radius:8px;padding:10px;width:100%;max-width:100%;resize:vertical;overflow-wrap:anywhere;box-sizing:border-box}

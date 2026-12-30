@@ -1,5 +1,5 @@
 // Run beside check-native-panel.py inside its disposable container.
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, readdir, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 
@@ -8,8 +8,10 @@ const cfg=JSON.parse(await readFile('/etc/sober-tunnel/webui.json','utf8'));
 await writeFile('/etc/sober-tunnel/browser-wss.toml',
   '[client]\nremote_addr = "127.0.0.1:2055"\ntransport = "wssmux"\ntoken = "browser-fixture-0123456789abcdef"\nskip_optz = true\n',
   {mode:0o600});
-const standbyFixture='[server]\nbind_addr = "127.0.0.1:29990"\ntransport = "wss"\ntoken = "standby-preview-test-secret"\nports = ["29992=127.0.0.1:29993"]\ntls_cert = "/tmp/test-cert.pem"\ntls_key = "/tmp/test-key.pem"\nskip_optz = true\n';
+const standbyFixture='[server]\nbind_addr = "127.0.0.1:29990"\ntransport = "wss"\ntoken = "standby-preview-test-secret-0123456789-abcdefghijk"\nports = ["29992=127.0.0.1:29993"]\ntls_cert = "/tmp/test-cert.pem"\ntls_key = "/tmp/test-key.pem"\nskip_optz = true\n';
 await writeFile('/etc/sober-tunnel/browser-standby-primary.toml',standbyFixture,{mode:0o600});
+const standbyPeer='[client]\nremote_addr = "127.0.0.1:29990"\ntransport = "wss"\ntoken = "standby-preview-test-secret-0123456789-abcdefghijk"\nskip_optz = true\n';
+await writeFile('/etc/sober-tunnel/browser-standby-peer.toml',standbyPeer,{mode:0o600});
 const origin=`http://127.0.0.1:${cfg.port}`, base=origin+'/'+cfg.base_path.replace(/^\/+|\/+$/g,'');
 const chrome=spawn('chromium',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--remote-debugging-port=19222','--user-data-dir=/tmp/sober-native-browser','about:blank'],{stdio:'ignore'});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -103,6 +105,8 @@ try {
   await until("document.querySelector('[data-direction-notice]').textContent.includes('separate lifecycle')");
   assert(await evaluate("document.querySelector('[data-smart-step=details]').hidden"),'Direct was incorrectly enabled');
   await evaluate("document.querySelector('[data-direction=reverse]').click();true");
+  await until("!document.querySelector('[data-smart-step=side]').hidden");
+  await evaluate("document.querySelector('[data-smart-side=server]').click();true");
   await until("!document.querySelector('[data-smart-step=details]').hidden && document.querySelector('[data-smart-primary] option[value=browser-standby-primary]')");
   await evaluate("document.querySelector('[data-smart-primary]').value='browser-standby-primary';document.querySelector('[data-smart-port]').value='29992';document.querySelector('[data-smart-preview]').click();true");
   await until("document.querySelector('[data-smart-error]').textContent.includes('conflicts with a forwarded service')");
@@ -117,7 +121,30 @@ try {
   await evaluate("location.hash='/smart-standby';true");
   await until("document.querySelector('.smart-standby') && !document.querySelector('[data-smart-step=direction]').hidden");
   assert(await evaluate("document.querySelector('[data-smart-step=details]').hidden && document.querySelector('[data-smart-step=review]').hidden && !document.querySelector('[data-smart-summary]').textContent.trim() && document.querySelector('[data-smart-failover]').value==='10'"),'Previous wizard state leaked into reopened route');
-  console.log('SMART_STANDBY_BROWSER_OK: direction first, collision rejected, service mapping preserved, no config writes, fresh reopen');
+  // Persist the independent server draft, transfer its encrypted link to
+  // the existing peer, and prove neither primary configuration is rewritten.
+  await evaluate("document.querySelector('[data-direction=reverse]').click();document.querySelector('[data-smart-side=server]').click();true");
+  await until("!document.querySelector('[data-smart-step=details]').hidden && document.querySelector('[data-smart-primary] option[value=browser-standby-primary]')");
+  await evaluate("document.querySelector('[data-smart-primary]').value='browser-standby-primary';document.querySelector('[data-smart-port]').value='29991';document.querySelector('[data-smart-preview]').click();true");
+  await until("!document.querySelector('[data-smart-step=review]').hidden");
+  await evaluate("document.querySelector('[data-smart-save]').click();true");
+  await until("!document.querySelector('[data-smart-step=saved]').hidden && document.querySelector('[data-smart-export-link]').value.startsWith('sober-standby://draft/v1/')");
+  await evaluate("window.__smartDraftLink=document.querySelector('[data-smart-export-link]').value;window.__smartPairInfo=document.querySelector('[data-smart-saved-info]').textContent;location.hash='/tunnels';true");
+  await until("location.hash==='#/tunnels' && !document.querySelector('.smart-standby')");
+  await evaluate("location.hash='/smart-standby';true");
+  await until("document.querySelector('.smart-standby') && !document.querySelector('[data-smart-step=direction]').hidden");
+  await evaluate("document.querySelector('[data-direction=reverse]').click();document.querySelector('[data-smart-side=client]').click();true");
+  await until("!document.querySelector('[data-smart-step=import]').hidden && document.querySelector('[data-smart-peer] option[value=browser-standby-peer]')");
+  await evaluate("document.querySelector('[data-smart-peer]').value='browser-standby-peer';document.querySelector('[data-smart-link]').value=window.__smartDraftLink;document.querySelector('[data-smart-import]').click();true");
+  await until("!document.querySelector('[data-smart-step=saved]').hidden && document.querySelector('[data-smart-saved-info]').textContent.includes('127.0.0.1:29991')");
+  assert(await evaluate("document.querySelector('[data-smart-saved-info]').textContent.split(' · ')[0]===window.__smartPairInfo.split(' · ')[0] && document.querySelector('[data-smart-export]').hidden"),'Draft pair IDs or peer projection mismatch');
+  await evaluate("delete window.__smartDraftLink;delete window.__smartPairInfo;true");
+  assert.equal(await readFile('/etc/sober-tunnel/browser-standby-primary.toml','utf8'),standbyFixture,'Draft changed server configuration');
+  assert.equal(await readFile('/etc/sober-tunnel/browser-standby-peer.toml','utf8'),standbyPeer,'Import changed client configuration');
+  const draftDir='/etc/sober-tunnel/smart-standby-drafts', draftFiles=await readdir(draftDir);
+  assert.equal(draftFiles.length,2,'Expected two independent draft files');
+  for(const name of draftFiles) assert.equal((await stat(draftDir+'/'+name)).mode & 0o777,0o600,'Draft file is not private');
+  console.log('SMART_STANDBY_BROWSER_OK: direction first, collision rejected, service mapping preserved, fresh reopen, encrypted inactive pair saved; primary configs unchanged');
   await evaluate("location.hash='/tunnels';true");
   await until("location.hash==='#/tunnels' && document.querySelector('[data-act=add]')");
   await evaluate("document.querySelector('[data-act=add]').click();true");

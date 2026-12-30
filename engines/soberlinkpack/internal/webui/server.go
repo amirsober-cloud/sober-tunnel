@@ -427,6 +427,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/direct/create", s.requireAuth(s.handleDirectCreate))
 	mux.HandleFunc("/api/tunnel/settings", s.requireAuth(s.handleTunnelSettings))
 	mux.HandleFunc("/api/tunnel/smart-standby/preview", s.requireAuth(s.handleSmartStandbyPreview))
+	mux.HandleFunc("/api/tunnel/smart-standby/draft", s.requireAuth(s.handleSmartStandbySaveDraft))
+	mux.HandleFunc("/api/tunnel/smart-standby/import", s.requireAuth(s.handleSmartStandbyImportDraft))
 	// Managed servers: the fleet and the login each one is reached with. See
 	// handlers_nodes.go.
 	mux.HandleFunc("/api/nodes", s.requireAuth(s.handleNodes))

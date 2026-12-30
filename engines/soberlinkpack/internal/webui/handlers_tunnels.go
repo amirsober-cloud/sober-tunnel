@@ -467,3 +467,25 @@ func (s *server) handleSmartStandbyPreview(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w,plan)
 }
+
+// Both draft endpoints are explicit authenticated writes to the private
+// draft directory only. They never call the ordinary live tunnel setup path.
+func (s *server) handleSmartStandbySaveDraft(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost {http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+	w.Header().Set("Cache-Control","no-store")
+	var req manage.SmartStandbyRequest
+	if err:=decodeJSON(w,r,&req);err!=nil {http.Error(w,"invalid Smart Fallback form",http.StatusBadRequest);return}
+	draft,err:=manage.SmartStandbySaveDraft(req)
+	if err!=nil {http.Error(w,err.Error(),http.StatusBadRequest);return}
+	writeJSON(w,draft)
+}
+
+func (s *server) handleSmartStandbyImportDraft(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost {http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+	w.Header().Set("Cache-Control","no-store")
+	var req manage.SmartStandbyImportRequest
+	if err:=decodeJSON(w,r,&req);err!=nil {http.Error(w,"invalid Smart Fallback draft form",http.StatusBadRequest);return}
+	draft,err:=manage.SmartStandbyImportDraft(req)
+	if err!=nil {http.Error(w,err.Error(),http.StatusBadRequest);return}
+	writeJSON(w,draft)
+}

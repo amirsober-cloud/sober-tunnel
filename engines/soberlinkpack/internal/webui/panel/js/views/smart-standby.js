@@ -10,6 +10,7 @@ export function smartStandbyView() {
       const reviewButton = q('[data-smart-preview]');
       let direction = '';
       let pending = false;
+      let lastRequest = null;
       const show = step => root.querySelectorAll('[data-smart-step]').forEach(n => {
         n.hidden = n.dataset.smartStep !== step;
       });
@@ -24,23 +25,38 @@ export function smartStandbyView() {
           q('[data-direction-notice]').textContent = 'Direct requires separate lifecycle and service-ownership validation. No settings have been changed.';
           return;
         }
+        show('side');
+      }));
+      q('[data-smart-side-back]').addEventListener('click', () => { if (!pending) show('direction'); });
+      root.querySelectorAll('[data-smart-side]').forEach(button => button.addEventListener('click', async () => {
+        if (pending) return;
+        const side = button.dataset.smartSide;
+        const sideError = q('[data-smart-side-error]');
+        sideError.textContent = '';
         pending = true;
         try {
           const tunnels = await api.tunnels();
           if (!root.isConnected) return;
-          primary.replaceChildren(new Option('Select a saved Reverse WSS server', ''));
+          const select = side === 'server' ? primary : q('[data-smart-peer]');
+          select.replaceChildren(new Option('Select the existing Reverse WSS ' + side, ''));
           for (const t of tunnels) {
-            if (t.direction === 'direct' || t.role !== 'server' || String(t.transport).toLowerCase() !== 'wss') continue;
-            primary.add(new Option(t.name, t.name));
+            if (t.direction === 'direct' || t.role !== side || String(t.transport).toLowerCase() !== 'wss') continue;
+            select.add(new Option(t.name, t.name));
           }
-          error.textContent = primary.options.length > 1 ? '' : 'No saved Reverse WSS server is available.';
-          show('details');
+          if (side === 'server') {
+            error.textContent = select.options.length > 1 ? '' : 'No saved Reverse WSS server is available.';
+            show('details');
+          } else {
+            q('[data-smart-import-error]').textContent = select.options.length > 1 ? '' : 'No saved Reverse WSS client is available.';
+            show('import');
+          }
         } catch (e) {
-          if (root.isConnected) q('[data-direction-notice]').textContent = 'Could not load saved tunnels: ' + e.message;
+          if (root.isConnected) sideError.textContent = 'Could not load saved tunnels: ' + e.message;
         } finally { pending = false; }
       }));
-      q('[data-smart-back]').addEventListener('click', () => { if (!pending) show('direction'); });
-      q('[data-smart-back-details]').addEventListener('click', () => show('details'));
+      q('[data-smart-back]').addEventListener('click', () => { if (!pending) show('side'); });
+      q('[data-smart-import-back]').addEventListener('click', () => { if (!pending) show('side'); });
+      q('[data-smart-back-details]').addEventListener('click', () => { if (!pending) show('details'); });
       const integer = key => Number(q('[data-smart-' + key + ']').value);
       reviewButton.addEventListener('click', async () => {
         if (pending) return;
@@ -77,10 +93,44 @@ export function smartStandbyView() {
             const dt=document.createElement('dt'), dd=document.createElement('dd');
             dt.textContent=label; dd.textContent=value; summary.append(dt,dd);
           }
+          lastRequest = payload;
           q('[data-smart-review-notice]').textContent = plan.notice;
           show('review');
         } catch (e) { if (root.isConnected) error.textContent = e.message; }
         finally { pending=false; reviewButton.disabled=false; }
+      });
+      const displayDraft = (draft) => {
+        if (draft.state !== 'draft_only' || draft.activationReady !== false || !draft.pairId) throw new Error('Unexpected draft state');
+        q('[data-smart-saved-info]').textContent = 'Pair ID: ' + draft.pairId + ' · ' + draft.localRole +
+          ' · ' + draft.backupTarget + ' · No tunnel or service has been activated.';
+        q('[data-smart-export]').hidden = !draft.setupLink;
+        q('[data-smart-export-link]').value = draft.setupLink || '';
+        q('[data-smart-link]').value = '';
+        show('saved');
+      };
+      const saveButton = q('[data-smart-save]');
+      saveButton.addEventListener('click', async () => {
+        if (pending || !lastRequest) return;
+        pending = true; saveButton.disabled = true;
+        q('[data-smart-save-error]').textContent = '';
+        try {
+          const draft = await api.smartStandbySaveDraft(lastRequest);
+          if (root.isConnected) displayDraft(draft);
+        } catch (e) { if (root.isConnected) q('[data-smart-save-error]').textContent = e.message; }
+        finally { pending = false; saveButton.disabled = false; }
+      });
+      const importButton = q('[data-smart-import]');
+      importButton.addEventListener('click', async () => {
+        if (pending) return;
+        const name = q('[data-smart-peer]').value, link = q('[data-smart-link]').value.trim();
+        const notice = q('[data-smart-import-error]');
+        if (!name || !link) { notice.textContent = 'Select the saved primary client and paste its encrypted link.'; return; }
+        notice.textContent = ''; pending = true; importButton.disabled = true;
+        try {
+          const draft = await api.smartStandbyImportDraft({name,link});
+          if (root.isConnected) displayDraft(draft);
+        } catch (e) { if (root.isConnected) notice.textContent = e.message; }
+        finally { pending=false; importButton.disabled=false; }
       });
     }
   });

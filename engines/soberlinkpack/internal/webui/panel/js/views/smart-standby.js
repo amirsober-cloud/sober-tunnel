@@ -7,7 +7,7 @@ export function smartStandbyView() {
       const q = sel => root.querySelector(sel);
       const primary = q('[data-smart-primary]');
       const error = q('[data-smart-error]');
-      const preview = q('[data-smart-preview]');
+      const reviewButton = q('[data-smart-preview]');
       let direction = '';
       let pending = false;
       const show = step => root.querySelectorAll('[data-smart-step]').forEach(n => {
@@ -27,6 +27,7 @@ export function smartStandbyView() {
         pending = true;
         try {
           const tunnels = await api.tunnels();
+          if (!root.isConnected) return;
           primary.replaceChildren(new Option('Select a saved Reverse WSS server', ''));
           for (const t of tunnels) {
             if (t.direction === 'direct' || t.role !== 'server' || String(t.transport).toLowerCase() !== 'wss') continue;
@@ -35,13 +36,13 @@ export function smartStandbyView() {
           error.textContent = primary.options.length > 1 ? '' : 'No saved Reverse WSS server is available.';
           show('details');
         } catch (e) {
-          q('[data-direction-notice]').textContent = 'Could not load saved tunnels: ' + e.message;
+          if (root.isConnected) q('[data-direction-notice]').textContent = 'Could not load saved tunnels: ' + e.message;
         } finally { pending = false; }
       }));
       q('[data-smart-back]').addEventListener('click', () => { if (!pending) show('direction'); });
       q('[data-smart-back-details]').addEventListener('click', () => show('details'));
       const integer = key => Number(q('[data-smart-' + key + ']').value);
-      preview.addEventListener('click', async () => {
+      reviewButton.addEventListener('click', async () => {
         if (pending) return;
         error.textContent = '';
         if (!primary.value || !q('[data-smart-port]').value) {
@@ -58,9 +59,10 @@ export function smartStandbyView() {
           return;
         }
         pending = true;
-        preview.disabled = true;
+        reviewButton.disabled = true;
         try {
           const plan = await api.smartStandbyPreview(payload);
+          if (!root.isConnected) return;
           if (plan.state !== 'preview_only' || plan.activationReady !== false) throw new Error('Unexpected preview state');
           const summary = q('[data-smart-summary]');
           summary.replaceChildren();
@@ -77,8 +79,8 @@ export function smartStandbyView() {
           }
           q('[data-smart-review-notice]').textContent = plan.notice;
           show('review');
-        } catch (e) { error.textContent = e.message; }
-        finally { pending=false; preview.disabled=false; }
+        } catch (e) { if (root.isConnected) error.textContent = e.message; }
+        finally { pending=false; reviewButton.disabled=false; }
       });
     }
   });

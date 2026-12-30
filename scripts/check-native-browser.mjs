@@ -110,7 +110,14 @@ try {
   await until("!document.querySelector('[data-smart-step=review]').hidden && document.querySelector('[data-smart-summary]').textContent.includes('29992=127.0.0.1:29993')");
   assert(await evaluate("document.querySelector('[data-smart-review-notice]').textContent.includes('No configuration is saved') && !document.querySelector('.smart-standby').textContent.includes('standby-preview-test-secret')"),'Unsafe preview');
   assert.equal(await readFile('/etc/sober-tunnel/browser-standby-primary.toml','utf8'),standbyFixture,'Preview mutated primary config');
-  console.log('SMART_STANDBY_BROWSER_OK: direction first, collision rejected, service mapping preserved, no config writes');
+  // A second visit must start a fresh direction step, not keep a previous
+  // review or attach an additional handler to the persistent page host.
+  await evaluate("location.hash='/tunnels';true");
+  await until("location.hash==='#/tunnels' && !document.querySelector('.smart-standby')");
+  await evaluate("location.hash='/smart-standby';true");
+  await until("document.querySelector('.smart-standby') && !document.querySelector('[data-smart-step=direction]').hidden");
+  assert(await evaluate("document.querySelector('[data-smart-step=details]').hidden && document.querySelector('[data-smart-step=review]').hidden && !document.querySelector('[data-smart-summary]').textContent.trim() && document.querySelector('[data-smart-failover]').value==='10'"),'Previous wizard state leaked into reopened route');
+  console.log('SMART_STANDBY_BROWSER_OK: direction first, collision rejected, service mapping preserved, no config writes, fresh reopen');
   await evaluate("location.hash='/tunnels';true");
   await until("location.hash==='#/tunnels' && document.querySelector('[data-act=add]')");
   await evaluate("document.querySelector('[data-act=add]').click();true");

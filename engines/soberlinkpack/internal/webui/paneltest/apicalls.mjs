@@ -61,6 +61,7 @@ const samples = {
     .concat([['t1', 'delete', { alsoFarEnd: '1' }]]),
   adoptCandidates: [['t1', 'n1']], adoptTunnel: [['t1', 'n1', 'p1']], unlinkTunnel: [['t1']],
   restartAll: [[]], tunnelSettings: [['t1']], tunnelEdit: [[{}]], tunnelOptions: [[]],
+  smartStandbyPreview: [[{name:'t1',direction:'reverse',backupTransport:'wss',backupPort:9443,failoverSeconds:10,failbackSeconds:60,drainSeconds:20}]],
   nodes: [[]], fleetDrift: [[]], nodesCached: [[]],
   nodeRemove: [['n1']], nodeAdd: [[node]], nodeCredentials: [[node]],
   nodeUpgrade: [['n1']], nodeRefresh: [['n1']], nodeRolloutPlan: [[]], nodeUpgradeAll: [[]],

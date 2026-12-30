@@ -34,6 +34,11 @@ TIMES.write_text("")
 CLIENT = "/usr/bin/fail2ban-client"
 BIN = "/lab/sober-tunnel"
 MIMIC = "/lab/sober-tunnel-mimic"
+SERVER_CPUS = {int(x) for x in os.environ["SOBER_SERVER_CPUS"].split(",")}
+LOAD_CPUS = {int(x) for x in os.environ["SOBER_LOAD_CPUS"].split(",")}
+assert len(SERVER_CPUS)==len(LOAD_CPUS)==2 and not SERVER_CPUS & LOAD_CPUS
+assert os.sched_getaffinity(0)==LOAD_CPUS
+SERVER_PREFIX = ["taskset","-c",os.environ["SOBER_SERVER_CPUS"]]
 WRAPPER = Path("/tmp/security-lab-bin")
 WRAPPER.mkdir()
 CALLS.write_text("")
@@ -50,7 +55,7 @@ env = dict(os.environ, PATH=str(WRAPPER)+":"+os.environ["PATH"], GOMAXPROCS="2")
 
 
 def f2b(*args):
-    return subprocess.check_output([CLIENT, *args], text=True, timeout=30)
+    return subprocess.check_output([*SERVER_PREFIX,CLIENT,*args], text=True, timeout=30)
 
 
 @contextlib.contextmanager
@@ -89,7 +94,7 @@ def daemon():
         yield
     finally:
         if started:
-            subprocess.run([CLIENT,"stop"],capture_output=True,timeout=30,check=False)
+            subprocess.run([*SERVER_PREFIX,CLIENT,"stop"],capture_output=True,timeout=30,check=False)
 
 
 @contextlib.contextmanager
@@ -106,7 +111,7 @@ def panel(root):
     jar=http.cookiejar.CookieJar()
     opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     with (root/"panel.log").open("wb") as out:
-        proc=subprocess.Popen([BIN,"--webui"],stdout=out,stderr=out,env=dict(env,SOBER_F2B_LAB_READER="panel"))
+        proc=subprocess.Popen([*SERVER_PREFIX,BIN,"--webui"],stdout=out,stderr=out,env=dict(env,SOBER_F2B_LAB_READER="panel"))
         try:
             for _ in range(100):
                 try:
@@ -153,7 +158,7 @@ def security_burst(base,cookie,label):
     bot=None
     started=time.monotonic()
     if label in ("cold-both","cold-bot"):
-        bot=subprocess.Popen(["/lab/security-pressure.test","-test.v","-test.run","^TestSecurityMonitorBotSnapshotLab$"],
+        bot=subprocess.Popen([*SERVER_PREFIX,"/lab/security-pressure.test","-test.v","-test.run","^TestSecurityMonitorBotSnapshotLab$"],
                              env=dict(env,SOBER_F2B_LAB_READER="bot"))
     try:
         if label in ("warm-panel","cold-panel","cold-both"):
@@ -174,6 +179,23 @@ def security_burst(base,cookie,label):
         return (time.monotonic()-started)*1000
     finally:
         if bot is not None and bot.poll() is None: bot.kill();bot.wait()
+
+
+def assert_cpu_isolation(groups):
+    # All persistent threads, not just their process leaders, must have
+    # non-overlapping logical-CPU masks. Children inherit the launcher mask.
+    for role,pids in groups.items():
+        expected=LOAD_CPUS if role in ("python_harness_and_echo","go_test_echo") else SERVER_CPUS
+        for pid in pids:
+            assert os.sched_getaffinity(pid)==expected,(role,pid,os.sched_getaffinity(pid),expected)
+            for task in Path(f"/proc/{pid}/task").iterdir():
+                try:
+                    actual=os.sched_getaffinity(int(task.name))
+                except ProcessLookupError:
+                    # A transient thread may exit during enumeration.
+                    continue
+                assert actual==expected,(role,task.name,actual,expected)
+    print("SECURITY_CPU_ISOLATION_OK",json.dumps({"server":sorted(SERVER_CPUS),"load":sorted(LOAD_CPUS),"groups":sorted(groups)}),flush=True)
 
 
 def process_metrics(groups):
@@ -259,6 +281,7 @@ def phase(label,wss,port,target,root,mimics):
                 "panel":[proc.pid],"wss":wss_pids(proc.pid),
                 "camouflage":[p.pid for p in mimics],
                 "fail2ban_daemon":[int(Path("/var/run/fail2ban/fail2ban.pid").read_text().strip())]}
+        assert_cpu_isolation(groups)
         gate=threading.Barrier(total+1,timeout=30)
         def worker(kind,idx):
             conn=None
@@ -305,6 +328,7 @@ def phase(label,wss,port,target,root,mimics):
             results=[job.result() for job in jobs]
             final_process=process_metrics(groups)
             after=cgroup()
+        assert_cpu_isolation(groups)
         assert window_end is not None
         expected={"idle":[],"warm-panel":[],"cold-panel":["panel"],"cold-bot":["bot"],"cold-both":["panel","bot"]}[label]
         observed=CALLS.read_text().splitlines()
@@ -352,7 +376,7 @@ def main():
             # Diagnostic only: don't hide tail delay behind a permissive PASS.
             # Missing/corrupt segments and unexpected cache reads still fail.
             print("SECURITY_DIAGNOSTIC_COMPLETE",trial,len(rows),flush=True)
-        m.run_pair(MIMIC,MIMIC,echo.server_address[1],run)
+        m.run_pair("/lab/mimic-on-server-cpus","/lab/mimic-on-server-cpus",echo.server_address[1],run)
         echo.shutdown()
 
 

@@ -25,6 +25,7 @@ func requireSecurityPressureLab(t *testing.T) {
 func TestSecurityMonitorRealPressureLab(t *testing.T) {
     requireSecurityPressureLab(t)
     bin := "/lab/sober-tunnel"
+    if os.Getenv("SOBER_SERVER_CPUS") != "" { bin = "/lab/wss-on-server-cpus" }
     dir := t.TempDir()
     port, entry := freeTestPort(t), freeTestPort(t)
     for entry == port { entry = freeTestPort(t) }

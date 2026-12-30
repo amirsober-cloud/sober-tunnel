@@ -1,4 +1,4 @@
-name: Isolate Fail2Ban cold-read pressure
+name: Fail2Ban separated logical CPU pressure
 on:
   push:
     branches: [experiment/security-monitor-diagnostic-v1.0.4]
@@ -26,18 +26,32 @@ jobs:
           cp build/sober-tunnel build/sober-tunnel-mimic "$RUNNER_TEMP/security-lab/"
           go test -c -o "$RUNNER_TEMP/security-lab/security-pressure.test" ./engines/soberlinkpack/internal/manage
           python3 -m py_compile scripts/check-security-pressure.py
+          cat > "$RUNNER_TEMP/security-lab/wss-on-server-cpus" <<'SH'
+          #!/bin/sh
+          exec taskset -c "$SOBER_SERVER_CPUS" /lab/sober-tunnel "$@"
+          SH
+          cat > "$RUNNER_TEMP/security-lab/mimic-on-server-cpus" <<'SH'
+          #!/bin/sh
+          exec taskset -c "$SOBER_SERVER_CPUS" /lab/sober-tunnel-mimic "$@"
+          SH
+          chmod 755 "$RUNNER_TEMP/security-lab/"*-on-server-cpus
       - name: Install real daemon in disposable image
         run: |
           docker build -t sober-security-pressure:lab - <<'DOCKER'
           FROM ubuntu:24.04
-          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban python3 iproute2 libpcap0.8t64 systemd time && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban python3 iproute2 libpcap0.8t64 systemd time util-linux && rm -rf /var/lib/apt/lists/*
           DOCKER
-      - name: Compare five read modes across three fresh containers
+      - name: Compare five read modes with disjoint CPU masks
         run: |
           set -o pipefail
+          # Select actual allowed logical CPUs, not assumed numeric IDs.
+          # Fail closed on a runner with insufficient resources.
+          read -r SERVER_CPUS LOAD_CPUS < <(python3 -c 'import os; a=sorted(os.sched_getaffinity(0)); assert len(a)>=4, "four logical CPUs required"; print(",".join(map(str,a[:2])), ",".join(map(str,a[2:4])))')
+          test -n "$SERVER_CPUS" && test -n "$LOAD_CPUS"
+          echo "SERVER_CPUS=$SERVER_CPUS LOAD_CPUS=$LOAD_CPUS"
           status=0
           for trial in 1 2 3; do
-            docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --cpus 2 --memory 2g             --mount "type=bind,src=$RUNNER_TEMP/security-lab,dst=/lab,readonly"             --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly"             -e SOBER_FAIL2BAN_LAB=isolated -e SOBER_SECURITY_TRIAL="$trial" -e GOMAXPROCS=2 sober-security-pressure:lab             bash -ec 'ip addr add 198.51.100.10/32 dev lo; /lab/security-pressure.test -test.v -test.timeout=8m -test.run "^TestSecurityMonitorRealPressureLab$"'             2>&1 | tee "$RUNNER_TEMP/security-diagnostic-$trial.log" || status=1
+            docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --cpuset-cpus "$SERVER_CPUS,$LOAD_CPUS" --memory 2g             --mount "type=bind,src=$RUNNER_TEMP/security-lab,dst=/lab,readonly"             --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly"             -e SOBER_SERVER_CPUS="$SERVER_CPUS" -e SOBER_LOAD_CPUS="$LOAD_CPUS" -e SOBER_FAIL2BAN_LAB=isolated -e SOBER_SECURITY_TRIAL="$trial" -e GOMAXPROCS=2 sober-security-pressure:lab             bash -ec 'ip addr add 198.51.100.10/32 dev lo; taskset -c "$SOBER_LOAD_CPUS" /lab/security-pressure.test -test.v -test.timeout=8m -test.run "^TestSecurityMonitorRealPressureLab$"'             2>&1 | tee "$RUNNER_TEMP/security-diagnostic-$trial.log" || status=1
           done
           exit "$status"
       - uses: actions/upload-artifact@v4

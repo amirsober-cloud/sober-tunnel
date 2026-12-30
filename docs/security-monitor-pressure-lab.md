@@ -28,3 +28,17 @@ No production server, firewall rule, external traffic, user data or
 credentials are used. A clean run proves the measurements completed,
 not that the tail-latency issue is resolved. No release or runtime changes
 are part of this experiment.
+
+## Separated CPU follow-up
+
+Use four allowed logical CPUs: two reserved by process affinity for real
+engines, panel, bot-like snapshot process, Fail2Ban daemon and its clients;
+the other two for the Python load generator and both echo fixtures. The Go
+test harness starts with the load mask, and explicit test-only launchers
+assign the server mask before engine startup. Check every persistent
+process and its live threads before and after each phase. No shared CPU quota
+is set; a 2-CPU shared quota would reintroduce contention across masks.
+Memory is still measured as a shared 2-GiB lab cgroup and per-process RSS.
+Distinct logical CPUs are not a guarantee of isolated physical cores or
+host scheduling. Compare the same 18 phases to the earlier shared-CPU run.
+Production code, monitor TTL, read timeout and security are unchanged.

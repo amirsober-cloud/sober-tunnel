@@ -11,31 +11,19 @@ import (
 
 func TestLocalReport(t *testing.T) {
 	const logline = "2026/12/18 08:00:00 sober_security event=auth_failed src_ip=192.0.2.1 local_port=9000 realm=tcp"
-	r := read(func(ctx context.Context, name string, args ...string) (string, error) {
-		if _, ok := ctx.Deadline(); !ok {
-			t.Fatal("unbounded command")
-		}
-		if name == "journalctl" {
-			return strings.Join([]string{
-				logline, strings.Replace(logline, "08:", "07:", 1),
-				strings.Replace(strings.Replace(logline, "auth_failed", "replay_detected", 1), "192.0.2.1", "2001:db8::1", 1),
-				strings.Replace(logline, "auth_failed", "temporary_block", 1),
-				logline + " secret", strings.Replace(logline, "9000", "99999", 1), strings.Replace(logline, "192.0.2.1", "999.1.1.1", 1),
-			}, "\n"), nil
-		}
-		if name != "fail2ban-client" || args[0] != "status" {
-			t.Fatal("unexpected operation")
-		}
-		if len(args)==1 {return "Status\n|- Number of jail: 2\n`- Jail list: sshd, pasarguard\n",nil}
-	switch args[1] {
-		case "sshd":
-			return "   |- Currently banned:  12\n   |- Total banned: 100\n`- Banned IP list: 192.0.2.1 2001:db8::1 invalid-token\nsecret", nil
-		case "pasarguard":
-			return "   |- Currently banned:\t0\n", nil
-		default:
-			return "", errors.New("secret")
-		}
-	})
+	r := readJournal(func(ctx context.Context, name string, args ...string) (string, error) {
+        if _,ok:=ctx.Deadline(); !ok || name!="journalctl"{t.Fatal("unexpected journal operation")}
+        return strings.Join([]string{
+                logline, strings.Replace(logline, "08:", "07:", 1),
+                strings.Replace(strings.Replace(logline, "auth_failed", "replay_detected", 1), "192.0.2.1", "2001:db8::1", 1),
+                strings.Replace(logline, "auth_failed", "temporary_block", 1),
+                logline + " secret", strings.Replace(logline, "9000", "99999", 1), strings.Replace(logline, "192.0.2.1", "999.1.1.1", 1),
+        }, "\n"),nil
+    }).WithJails(readJailsBatch(func(context.Context)(string,error){
+        return "Status\n|- Number of jail: 2\n`- Jail list: sshd, pasarguard\n"+jailPrompt+
+            "Status for the jail: sshd\n   |- Currently banned:  12\n   |- Total banned: 100\n`- Banned IP list: 192.0.2.1 2001:db8::1 invalid-token\nsecret\n"+jailPrompt+
+            "Status for the jail: pasarguard\n   |- Currently banned:\t0\n"+jailPrompt+jailPrompt,nil
+    }))
 	if !r.JournalOK || r.Failures != 2 || r.Replays != 1 || r.Blocks != 1 || len(r.Recent) != 3 || r.Recent[0].Count != 2 || r.Recent[0].Last != "2026-12-18 08:00:00" {
 		t.Fatalf("%+v", r)
 	}
@@ -49,7 +37,7 @@ func TestLocalReport(t *testing.T) {
 }
 
 func TestBoundedReport(t *testing.T) {
-	r := read(func(context.Context, string, ...string) (string, error) { return "", context.DeadlineExceeded })
+	r := readJournal(func(context.Context, string, ...string) (string, error) { return "", context.DeadlineExceeded }).WithJails(readJailsBatch(func(context.Context)(string,error){return "",context.DeadlineExceeded}))
 	if r.JournalOK || r.Jails[0].Banned != nil {
 		t.Fatal("missing data reported as available")
 	}
@@ -67,19 +55,20 @@ func TestBoundedReport(t *testing.T) {
 
 func TestJailScanBoundsAndMask(t *testing.T) {
 	calls:=0
-	j:=readJails(func(ctx context.Context,name string,args ...string)(string,error){
-		calls++
-		if _,ok:=ctx.Deadline();!ok{t.Fatal("unbounded jail command")}
-		if name!="fail2ban-client"||args[0]!="status"{t.Fatal("unexpected command")}
-		if len(args)==1{return "Jail list: sshd, recidive, custom, pasarguard, sober-tunnel",nil}
-		if args[1]!="sshd"&&args[1]!="pasarguard"&&args[1]!="sober-tunnel"{t.Fatal("unqualified jail queried")}
-		var b strings.Builder
-		b.WriteString("|- Currently banned: 100\n|- Total banned: 200\nBanned IP list: 2001:db8::123 203.0.113.96/28 ")
-		for i:=1;i<100;i++{fmt.Fprintf(&b,"192.0.2.%d ",i)}
-		b.WriteString(" invalid-data")
-		return b.String(),nil
-	})
-	if calls!=4 || !j.Available || len(j.Jails)!=3{t.Fatal("unexpected command budget")}
+	j:=readJailsBatch(func(ctx context.Context)(string,error){
+        calls++
+        if _,ok:=ctx.Deadline();!ok{ t.Fatal("unbounded batch") }
+        var b strings.Builder
+        b.WriteString("Jail list: sshd, recidive, custom, pasarguard, sober-tunnel\n")
+        for _, name:=range []string{"sshd","pasarguard","sober-tunnel"}{
+            b.WriteString(jailPrompt+"Status for the jail: "+name+"\n|- Currently banned: 100\n|- Total banned: 200\nBanned IP list: 2001:db8::123 203.0.113.96/28 ")
+            for i:=1;i<100;i++{fmt.Fprintf(&b,"192.0.2.%d ",i)}
+            b.WriteString(" invalid-data\n")
+        }
+        b.WriteString(jailPrompt)
+        return b.String(),nil
+    })
+    if calls!=1 || !j.Available || len(j.Jails)!=3{t.Fatal("unexpected client process budget")}
 	r:=Report{Recent:[]Row{{IP:"192.0.2.34"}},Jails:j.Jails}
 	for _,row:=range r.Jails{
 		if len(row.Addresses)!=50 || !row.Truncated || !row.ListAvailable{t.Fatal("unbounded or incomplete list not marked")}
@@ -90,6 +79,38 @@ func TestJailScanBoundsAndMask(t *testing.T) {
 		t.Fatal("masking failed or changed cached source")
 	}
 	calls=0
-	down:=readJails(func(context.Context,string,...string)(string,error){calls++;return "",errors.New("unavailable")})
+	down:=readJailsBatch(func(context.Context)(string,error){calls++;return "",errors.New("unavailable")})
 	if calls!=1 || down.Available || down.Jails[0].Banned!=nil || down.Jails[0].State!="unavailable"{t.Fatal("unavailable daemon treated as a zero or retried")}
+}
+
+func TestJailBatchBoundedAndExact(t *testing.T) {
+    const start="Status\n|- Number of jail: 2\n`- Jail list: sshd, sober-tunnel\nFail2Ban v1.0.2\n\n"
+    const ssh="Status for the jail: sshd\n|- Currently banned: 2\n|- Total banned: 6\n`- Banned IP list: 192.0.2.1 2001:db8::1\n"
+    const sober="Status for the jail: sober-tunnel\n|- Currently banned: 1\n|- Total banned: 5\n`- Banned IP list: 192.0.2.2\n"
+    valid:=start+jailPrompt+ssh+jailPrompt+jailPrompt+sober+jailPrompt
+    calls:=0
+    j:=readJailsBatch(func(ctx context.Context)(string,error){
+        calls++
+        if _,ok:=ctx.Deadline();!ok{ t.Fatal("unbounded batch") }
+        return valid,nil
+    })
+    if calls!=1 || !j.Available || j.Jails[0].Banned==nil || *j.Jails[0].Banned!=2 ||
+        j.Jails[1].State!="missing" || j.Jails[2].Banned==nil || *j.Jails[2].Banned!=1 {
+        t.Fatalf("unexpected batch result: %+v", j)
+    }
+    for _,bad:=range []string{
+        "",
+        start,
+        "garbage"+jailPrompt+ssh+jailPrompt,
+    }{
+        v:=parseJailBatch(bad,nil)
+        if v.Available { t.Fatalf("malformed global snapshot accepted: %+v",v) }
+    }
+    // Last block without a following prompt is incomplete, not zero bans.
+    partial:=parseJailBatch(start+jailPrompt+ssh+jailPrompt+jailPrompt+sober,context.DeadlineExceeded)
+    if !partial.Available || partial.Jails[0].Banned==nil || partial.Jails[2].Banned!=nil { t.Fatal("partial result mistaken for complete") }
+    wrong:=parseJailBatch(start+jailPrompt+sober+jailPrompt+jailPrompt+ssh+jailPrompt,nil)
+    if wrong.Jails[0].Banned!=nil || wrong.Jails[2].Banned!=nil { t.Fatal("wrong jail associated") }
+    errorResult:=parseJailBatch(valid,errors.New("output limit"))
+    if errorResult.Available { t.Fatal("invalid command output accepted") }
 }

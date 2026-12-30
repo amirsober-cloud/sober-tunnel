@@ -37,7 +37,7 @@ WRAPPER.mkdir()
 CALLS.write_text("")
 (WRAPPER/"fail2ban-client").write_text("""#!/bin/sh
 case "$*" in
-  status|'status sshd'|'status pasarguard'|'status sober-tunnel') ;;
+  '-i status') ;;
   *) exit 99 ;;
 esac
 printf '%s\\n' "$*" >> /tmp/sober-security-status-calls
@@ -239,7 +239,7 @@ def phase(label,wss,port,target,root):
                 if burst is not None: burst.result()
             results=[job.result() for job in jobs]
             after=cgroup()
-        expected=(["status"]+["status "+j for j in JAILS])*2 if active else []
+        expected=["-i status"]*2 if active else []
         observed=CALLS.read_text().splitlines()
         assert sorted(observed)==sorted(expected),("unexpected real daemon calls",observed)
         out={"phase":label,"actual_daemon_commands":len(observed),

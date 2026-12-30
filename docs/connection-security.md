@@ -28,7 +28,7 @@ history. Replays produce a separate event and never count as a bad password.
 
 In the web panel, use **Overview → Security Monitor → Check status** or **Settings → Security → Security dashboard**.
 The terminal path is **Web Panel → Security Dashboard**. Only panel admins
-can fetch the report. It reads the local server on demand, with separate 60-second caches for journal and jail status within each process, coalescing concurrent requests across browser tabs. Mounting Overview does not invoke Fail2Ban. The dashboard does not change policy or firewall rules.
+can fetch the report. It reads the local server on demand, with separate 60-second caches for journal and jail status within each process, coalescing concurrent requests across browser tabs. Mounting Overview does not invoke Fail2Ban. Each cold jail snapshot uses one read-only client process with four fixed status queries (the daemon and the three known jails), a two-second shared deadline and bounded output. It does not launch a new interpreter for each jail, and incomplete results are not zeros. The dashboard does not change policy or firewall rules.
 
 The report samples up to 1,000 recent tunnel and mimic journal entries from
 the last 24 hours. It groups the latest 20 combinations of address, event,

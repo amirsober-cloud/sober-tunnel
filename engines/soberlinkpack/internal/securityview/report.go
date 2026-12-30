@@ -127,17 +127,14 @@ type commandFunc func(context.Context, string, ...string) (string, error)
 // Keep separate caches for the two sources. The optional bot only needs the
 // jail counts, not a journal scan.
 func ReadJournal() Report { return readJournal(run) }
-func ReadJails() JailSnapshot { return readJails(run) }
+func ReadJails() JailSnapshot { return readJailsBatch(runJailBatch) }
 
 func (r Report) WithJails(j JailSnapshot) Report {
 	r.Jails,r.Fail2BanOK,r.JailsChecked=j.Jails,j.Available,j.Checked
 	return r
 }
 
-func Read() Report { return read(run) }
-func read(command commandFunc) Report {
-	return readJournal(command).WithJails(readJails(command))
-}
+func Read() Report { return ReadJournal().WithJails(ReadJails()) }
 
 func readJournal(command commandFunc) Report {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -156,31 +153,64 @@ var totalBannedLine = regexp.MustCompile("(?m)^[\x60| \\t-]*Total banned:[ \\t]*
 var bannedIPsLine = regexp.MustCompile("(?m)^[\x60| \\t-]*Banned IP list:[ \\t]*([^\\r\\n]*)$")
 const maxListedAddresses = 50
 
-// Read only the three known jails and only when the daemon answers status.
-// One daemon query + at most three jail queries; all share a single deadline.
-// No per-address checks, database queries, filesystem writes or firewall ops.
-func readJails(command commandFunc) JailSnapshot {
-	ctx,cancel:=context.WithTimeout(context.Background(),2*time.Second)
-	defer cancel()
-	j:=JailSnapshot{Checked:time.Now().UTC().Format("2006-01-02 15:04:05"),Jails:[]Jail{}}
-	out,err:=command(ctx,"fail2ban-client","status")
-	var configured map[string]bool
-	if err==nil {
-		j.Available=true
-		if m:=jailListLine.FindStringSubmatch(out);m!=nil{
-			configured=map[string]bool{}
-			for _,name:=range strings.Split(m[1],","){configured[strings.TrimSpace(name)]=true}
-		}
-	}
-	for _,name:=range []string{"sshd","pasarguard","sober-tunnel"}{
-		row:=Jail{Name:name,State:"unavailable",Addresses:[]string{}}
-		if configured!=nil&&!configured[name] {row.State="missing"} else if j.Available&&ctx.Err()==nil{
-			data,e:=command(ctx,"fail2ban-client","status",name)
-			if e==nil {parseJail(&row,data)}
-		}
-		j.Jails=append(j.Jails,row)
-	}
-	return j
+// Run the installed client once, not four Python interpreter startups. -i
+// status performs the initial read before entering interactive mode, so an
+// unavailable daemon exits before the fixed jail queries. No shell, external
+// input, action or configuration command is involved. Keep the same two-second
+// deadline and output limit even on very large jail lists.
+const jailBatchInput = "status sshd\nstatus pasarguard\nstatus sober-tunnel\nexit\n"
+const jailPrompt = "fail2ban> "
+
+func runJailBatch(ctx context.Context) (string, error) {
+    cmd := exec.CommandContext(ctx, "fail2ban-client", "-i", "status")
+    cmd.Stdin = strings.NewReader(jailBatchInput)
+    var out limitedOutput
+    cmd.Stdout = &out
+    cmd.WaitDelay = 250 * time.Millisecond
+    err := cmd.Run()
+    if ctx.Err()!=nil { err=ctx.Err() }
+    // On a timeout only prompt-terminated complete responses may be used.
+    return out.buf.String(), err
+}
+
+func readJailsBatch(command func(context.Context)(string,error)) JailSnapshot {
+    ctx,cancel:=context.WithTimeout(context.Background(),2*time.Second)
+    defer cancel()
+    out,err:=command(ctx)
+    return parseJailBatch(out,err)
+}
+
+func parseJailBatch(out string, err error) JailSnapshot {
+    j:=JailSnapshot{Checked:time.Now().UTC().Format("2006-01-02 15:04:05"),Jails:[]Jail{}}
+    names:=[]string{"sshd","pasarguard","sober-tunnel"}
+    for _,name:=range names {
+        j.Jails=append(j.Jails,Jail{Name:name,State:"unavailable",Addresses:[]string{}})
+    }
+    // A client rejected before interactive mode, without a complete global
+    // status and a first prompt, provides no trustworthy snapshot.
+    parts:=strings.Split(out,jailPrompt)
+    if len(parts)<2 { return j }
+    m:=jailListLine.FindStringSubmatch(parts[0])
+    if m==nil { return j }
+    // Ordinary command errors (as opposed to a bounded cancellation) must
+    // not turn malformed output into an apparently complete snapshot.
+    if err!=nil && !errors.Is(err,context.DeadlineExceeded) { return j }
+    configured:=map[string]bool{}
+    for _,name:=range strings.Split(m[1],","){configured[strings.TrimSpace(name)]=true}
+    j.Available=true
+    for i,name:=range names {
+        row:=&j.Jails[i]
+        if !configured[name] {row.State="missing";continue}
+        // A successor prompt proves this response finished. Verify the header
+        // matches the fixed request slot, never associate another jail's data.
+        if len(parts)<=i+2 {continue}
+        section:=strings.TrimSpace(parts[i+1])
+        header,body,ok:=strings.Cut(section,"\n")
+        if ok && strings.TrimSpace(header)=="Status for the jail: "+name {
+            parseJail(row,body)
+        }
+    }
+    return j
 }
 
 func parseJail(j *Jail,out string) {

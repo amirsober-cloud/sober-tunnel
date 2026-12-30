@@ -87,12 +87,19 @@ def main():
     f2b = Path("/usr/local/bin/fail2ban-client")
     f2b.write_text("""#!/bin/sh
 printf '%s\\n' "$*" >> /tmp/sober-fail2ban-calls
-case "$*" in
-  status) printf 'Status\\nJail list: sshd, pasarguard\\n' ;;
-  'status sshd') printf 'Currently banned: 2\\nTotal banned: 12\\nBanned IP list: 192.0.2.34 2001:db8::123\\n' ;;
-  'status pasarguard') printf 'Currently banned: 0\\nTotal banned: 2\\nBanned IP list:\\n' ;;
-  *) exit 7 ;;
-esac
+[ "$*" = '-i status' ] || exit 7
+printf 'Status\\nJail list: sshd, pasarguard\\n'
+while IFS= read -r line; do
+  printf 'fail2ban> '
+  case "$line" in
+    'status sshd') printf 'Status for the jail: sshd\\nCurrently banned: 2\\nTotal banned: 12\\nBanned IP list: 192.0.2.34 2001:db8::123\\n' ;;
+    'status pasarguard') printf 'Status for the jail: pasarguard\\nCurrently banned: 0\\nTotal banned: 2\\nBanned IP list:\\n' ;;
+    'status sober-tunnel') : ;;
+    exit) exit 0 ;;
+    *) exit 7 ;;
+  esac
+done
+exit 7
 """)
     f2b.chmod(0o755)
     config_dir = Path("/etc/sober-tunnel")

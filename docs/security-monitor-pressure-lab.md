@@ -12,7 +12,7 @@ stream. During burst phases, 64 authenticated concurrent panel API requests and
 one warm read exercise the real cache. A separate process invokes the actual
 jail-only function used by the bot; the notification gate and cooldown are
 covered by #116, not by a live Telegram send. The real daemon must see only
-four status commands for the panel and four for the separate process despite
+one batched client process for the panel and one for the separate process (four fixed status requests each) despite
 the concurrent reads. No commands are expected in idle phases.
 
 Capture each phase's application p95/p99, late (>1 s) segments, errors,

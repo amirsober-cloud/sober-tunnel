@@ -62,7 +62,7 @@ func TestSecurityMonitorBotSnapshotLab(t *testing.T) {
     if !s.Available || len(s.Jails)!=3 { t.Fatal("real jail snapshot unavailable") }
     for _, j := range s.Jails {
         if j.State!="available" || j.Banned==nil || *j.Banned<60 || !j.Truncated || len(j.Addresses)!=50 {
-            t.Fatalf("unexpected jail snapshot for %s",j.Name)
+            t.Fatalf("unexpected jail snapshot for %s: state=%s count_present=%t addresses=%d truncated=%t",j.Name,j.State,j.Banned!=nil,len(j.Addresses),j.Truncated)
         }
     }
     t.Log("SECURITY_BOT_JAIL_ONLY_OK")

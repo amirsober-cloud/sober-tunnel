@@ -1,7 +1,7 @@
 name: Validate v2 integration
 on:
   push:
-    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/security-monitor-v1.0.4]
+    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/security-monitor-v1.0.4, experiment/security-monitor-pressure-v1.0.4]
   workflow_dispatch:
     inputs:
       branding_soak:
@@ -130,7 +130,7 @@ jobs:
           go test -race -v -count=5 -timeout 3m ./engines/camouflage/internal/ingress -run 'TestProbeEndpoint|TestSessionReadiness'
       - name: Repeat bounded security monitor tests with race detector
         run: |
-          go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/securityview ./engines/soberlinkpack/internal/manage ./engines/soberlinkpack/internal/telegram -run '^(TestLocalReport|TestBoundedReport|TestJailScanBoundsAndMask|TestSecurityMonitorSharesConcurrentReads|TestSecurityBanWatchCadenceResetAndCooldown)$'
+          go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/securityview ./engines/soberlinkpack/internal/manage ./engines/soberlinkpack/internal/telegram -run '^(TestLocalReport|TestBoundedReport|TestJailScanBoundsAndMask|TestJailBatchBoundedAndExact|TestSecurityMonitorSharesConcurrentReads|TestSecurityBanWatchCadenceResetAndCooldown)$'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel

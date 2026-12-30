@@ -66,8 +66,8 @@ try {
   await until("document.querySelector('#ovSecurity').textContent.includes('192.0.2.34')");
   await evaluate("document.querySelector('#ovSecurity [data-sec-reveal]').click();true");
   await until("document.querySelector('#ovSecurity').textContent.includes('192.0.2.0/24') && !document.querySelector('#ovSecurity').textContent.includes('192.0.2.34')");
-  assert.deepEqual((await readFile('/tmp/sober-fail2ban-calls','utf8')).trim().split('\n'),['status','status sshd','status pasarguard'],'Extra Fail2Ban subprocesses or unknown jail query');
-  console.log('SECURITY_MONITOR_BROWSER_OK: no mount polling, masked by default, full reveal on demand, 32 cached reads, 3 read-only commands');
+  assert.deepEqual((await readFile('/tmp/sober-fail2ban-calls','utf8')).trim().split('\n'),['-i status'],'Extra Fail2Ban subprocesses');
+  console.log('SECURITY_MONITOR_BROWSER_OK: no mount polling, masked by default, full reveal on demand, 32 cached reads, 1 batched read-only client');
   await evaluate("document.querySelector('#ovPersian').click();true");
   await until("document.querySelector('#ovUsageNote').textContent.includes('Saturday')");
   await evaluate("location.hash='/assistant';true");

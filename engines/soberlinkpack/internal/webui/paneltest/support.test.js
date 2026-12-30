@@ -14,10 +14,3 @@ test('Support contains project links, never payment controls or wallet addresses
   assert.match(view, /Telegram/);
   assert.match(view, /AGPL-3\.0/);
 });
-
-test('Localized support documentation does not promote legacy wallets', () => {
-  const files = ['../../../README_FA.md',
-    ...['', '.fa', '.zh', '.ru'].map(lang => '../../../../camouflage/README' + lang + '.md')];
-  for (const path of files) assert.doesNotMatch(read(path), wallet, path);
-  assert.match(read('../../../README_FA.md'), /Based on BackPack by Amin Mohammadi \(AminMGMT\)/);
-});

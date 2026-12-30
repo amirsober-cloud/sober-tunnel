@@ -77,6 +77,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
       - name: Run panel tests
         run: node --test engines/soberlinkpack/internal/webui/paneltest/*.test.js
+      - name: Check wallet-free source documentation
+        run: node --test scripts/check-support-docs.mjs
       - name: Verify per-instance rule cleanup in an isolated network namespace
         run: |
           sudo apt-get install -y iptables

@@ -22,6 +22,9 @@ func handleSpeedtestStream(stream net.Conn) {
 	if err != nil {
 		return
 	}
+	if err := stream.SetReadDeadline(time.Time{}); err != nil {
+		return
+	}
 	if seconds == 0 || seconds > speedtestMaxSeconds {
 		seconds = speedtestMaxSeconds
 	}

@@ -90,6 +90,7 @@ export const restartAll = () =>
 export const tunnelSettings = name =>
   get('/api/tunnel/settings?name=' + encodeURIComponent(name));
 export const tunnelEdit  = payload => post('/api/tunnel/edit', payload);
+export const smartStandbyPreview = payload => post('/api/tunnel/smart-standby/preview', payload);
 export const tunnelOptions = () => get('/api/tunnel/options');
 
 /* ---- Handing a tunnel's paired settings to the other server --------------- */

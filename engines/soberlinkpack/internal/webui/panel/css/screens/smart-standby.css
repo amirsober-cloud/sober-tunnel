@@ -1,0 +1,9 @@
+.dlg.smart-standby{width:min(650px,95vw);max-height:88vh;overflow:auto;padding:20px;color:var(--tx);background:var(--s1);border:1px solid var(--ln);border-radius:16px}
+.smart-standby [hidden]{display:none!important}.smart-standby .smart-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.smart-standby h2,.smart-standby h3{margin:0 0 12px}.smart-standby h2 small,.smart-standby button small{display:block;color:var(--dim);font-size:12px;font-weight:400;margin-top:4px}
+.smart-standby p,.smart-standby .smart-steps{font-size:13px;color:var(--dim);margin:12px 0;line-height:1.55}.smart-standby .smart-steps{padding-bottom:10px;border-bottom:1px solid var(--ln)}
+.smart-standby button,.smart-standby input,.smart-standby select{font:inherit;color:var(--tx);background:var(--sunk);border:1px solid var(--ln);border-radius:8px;padding:10px;max-width:100%}
+.smart-standby button{cursor:pointer}.smart-standby button:disabled{opacity:.5;cursor:default}
+.smart-standby label{display:grid;gap:5px;font-size:13px;margin:12px 0}.smart-standby .smart-choices,.smart-standby .smart-buttons{display:flex;gap:12px;flex-wrap:wrap}
+.smart-standby .smart-choices button{flex:1;text-align:left}.smart-standby .smart-timers{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}.smart-standby dl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:8px;font-size:13px}
+.smart-standby dd{margin:0;overflow-wrap:anywhere}.smart-standby [role=alert]{color:var(--wr)}

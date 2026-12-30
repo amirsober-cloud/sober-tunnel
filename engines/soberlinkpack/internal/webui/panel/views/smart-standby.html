@@ -1,0 +1,35 @@
+<div class="dlg glass smart-standby" role="dialog" aria-modal="true" aria-labelledby="smart-standby-title">
+  <header class="smart-head"><h2 id="smart-standby-title">Smart Fallback <small>Experimental setup preview</small></h2><button type="button" data-close aria-label="Close">×</button></header>
+  <div class="smart-steps" aria-label="Setup steps">1 Direction · 2 Tunnel details · 3 Review</div>
+  <div data-smart-step="direction">
+    <h3>Which direction should the backup use?</h3>
+    <p>Choose the direction of your separate backup tunnel first. The same services will be retained.</p>
+    <div class="smart-choices">
+      <button type="button" data-direction="reverse">Reverse <small>Supported in this preview: WSS</small></button>
+      <button type="button" data-direction="direct">Direct <small>Awaiting independent validation</small></button>
+    </div>
+    <p data-direction-notice role="status"></p>
+  </div>
+  <div data-smart-step="details" hidden>
+    <h3>Reverse backup tunnel</h3>
+    <p>Choose the saved primary server. The backup must preserve all its service mappings and security settings.</p>
+    <label>Primary tunnel <select data-smart-primary><option value="">Select a saved Reverse WSS server</option></select></label>
+    <label>Backup transport <select data-smart-transport><option value="wss">WSS (TLS)</option></select></label>
+    <label>Backup control port <input type="number" min="1" max="65535" step="1" data-smart-port></label>
+    <div class="smart-timers">
+      <label>Failover delay (s) <input type="number" min="2" max="600" step="1" data-smart-failover></label>
+      <label>Stable recovery before return (s) <input type="number" min="2" max="3600" step="1" data-smart-failback></label>
+      <label>Drain timeout (s) <input type="number" min="1" max="120" step="1" data-smart-drain></label>
+    </div>
+    <p>These are proposed settings only. They are independent of the legacy transport chain.</p>
+    <div class="smart-buttons"><button type="button" data-smart-back>Back</button><button type="button" data-smart-preview>Review configuration</button></div>
+    <p data-smart-error role="alert"></p>
+  </div>
+  <div data-smart-step="review" hidden>
+    <h3>Configuration preview</h3>
+    <p>One service-port owner. The backup is inactive for application traffic until primary failure; stable primary recovery triggers return. Activation is not available in this experimental preview.</p>
+    <dl data-smart-summary></dl>
+    <p data-smart-review-notice role="status"></p>
+    <div class="smart-buttons"><button type="button" data-smart-back-details>Back</button><button type="button" data-close>Done</button></div>
+  </div>
+</div>

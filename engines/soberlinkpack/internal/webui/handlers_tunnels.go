@@ -448,3 +448,22 @@ func serveCreate[F any](w http.ResponseWriter, r *http.Request, create func(F) (
 		"active":  active,
 	})
 }
+
+ // handleSmartStandbyPreview deliberately has no create/apply/start path.
+func (s *server) handleSmartStandbyPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req manage.SmartStandbyRequest
+	if err := decodeJSON(w,r,&req); err != nil {
+		http.Error(w, "invalid Smart Fallback form", http.StatusBadRequest)
+		return
+	}
+	plan,err:=manage.SmartStandbyPreviewFor(req)
+	if err != nil {
+		http.Error(w,err.Error(),http.StatusBadRequest)
+		return
+	}
+	writeJSON(w,plan)
+}

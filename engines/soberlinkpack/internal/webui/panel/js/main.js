@@ -113,6 +113,7 @@ const historyView  = lazy(() => import('./views/history.js'), 'historyView');
 const linkTestView = lazy(() => import('./views/linktest.js'), 'linkTestView');
 const editView     = lazy(() => import('./views/edit.js'), 'editView');
 const addView      = lazy(() => import('./views/add.js'), 'addView');
+const smartStandbyView = lazy(() => import('./views/smart-standby.js'), 'smartStandbyView');
 const settingsView = lazy(() => import('./views/settings.js'), 'settingsView');
 const shareView    = lazy(() => import('./views/share.js'), 'shareView');
 const quotaView    = lazy(() => import('./views/quota.js'), 'quotaView');
@@ -182,6 +183,7 @@ router.route('/t/:name/edit',    over(editView));
 router.route('/t/:name/undo',    over(undoView));
 
 router.route('/add',         over(addView));
+router.route('/smart-standby', over(smartStandbyView));
 router.route('/settings',    over(settingsView));
 
 router.route('/alerts',      over(alertsView));

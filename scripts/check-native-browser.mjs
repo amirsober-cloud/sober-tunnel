@@ -8,6 +8,8 @@ const cfg=JSON.parse(await readFile('/etc/sober-tunnel/webui.json','utf8'));
 await writeFile('/etc/sober-tunnel/browser-wss.toml',
   '[client]\nremote_addr = "127.0.0.1:2055"\ntransport = "wssmux"\ntoken = "browser-fixture-0123456789abcdef"\nskip_optz = true\n',
   {mode:0o600});
+const standbyFixture='[server]\nbind_addr = "127.0.0.1:29990"\ntransport = "wss"\ntoken = "standby-preview-test-secret"\nports = ["29992=127.0.0.1:29993"]\ntls_cert = "/tmp/test-cert.pem"\ntls_key = "/tmp/test-key.pem"\nskip_optz = true\n';
+await writeFile('/etc/sober-tunnel/browser-standby-primary.toml',standbyFixture,{mode:0o600});
 const origin=`http://127.0.0.1:${cfg.port}`, base=origin+'/'+cfg.base_path.replace(/^\/+|\/+$/g,'');
 const chrome=spawn('chromium',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--remote-debugging-port=19222','--user-data-dir=/tmp/sober-native-browser','about:blank'],{stdio:'ignore'});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -90,6 +92,27 @@ try {
   console.log('FALLBACK_BROWSER_OK: compatible choice, real save, persisted TOML and reopen');
   await evaluate("location.hash='/tunnels';true");
   await until("location.hash==='#/tunnels' && document.querySelector('[data-name=browser-wss] [data-act=edit]')");
+  await evaluate("document.querySelector('[data-act=add]').click();true");
+  await until("document.querySelector('.mimic-engine-choice button')");
+  await until("!document.querySelector('.mimic-engine-choice').closest('.dlg').classList.contains('priming')");
+  // New independent Smart Fallback wizard: direction first; only qualified
+  // Reverse WSS preview is accepted. No writes or restarts.
+  await evaluate("document.querySelector('[data-smart-standby-open]').click();true");
+  await until("document.querySelector('[data-smart-step=direction]') && !document.querySelector('[data-smart-step=direction]').hidden");
+  await evaluate("document.querySelector('[data-direction=direct]').click();true");
+  await until("document.querySelector('[data-direction-notice]').textContent.includes('separate lifecycle')");
+  assert(await evaluate("document.querySelector('[data-smart-step=details]').hidden"),'Direct was incorrectly enabled');
+  await evaluate("document.querySelector('[data-direction=reverse]').click();true");
+  await until("!document.querySelector('[data-smart-step=details]').hidden && document.querySelector('[data-smart-primary] option[value=browser-standby-primary]')");
+  await evaluate("document.querySelector('[data-smart-primary]').value='browser-standby-primary';document.querySelector('[data-smart-port]').value='29992';document.querySelector('[data-smart-preview]').click();true");
+  await until("document.querySelector('[data-smart-error]').textContent.includes('conflicts with a forwarded service')");
+  await evaluate("document.querySelector('[data-smart-port]').value='29991';document.querySelector('[data-smart-preview]').click();true");
+  await until("!document.querySelector('[data-smart-step=review]').hidden && document.querySelector('[data-smart-summary]').textContent.includes('29992=127.0.0.1:29993')");
+  assert(await evaluate("document.querySelector('[data-smart-review-notice]').textContent.includes('No configuration is saved') && !document.querySelector('.smart-standby').textContent.includes('standby-preview-test-secret')"),'Unsafe preview');
+  assert.equal(await readFile('/etc/sober-tunnel/browser-standby-primary.toml','utf8'),standbyFixture,'Preview mutated primary config');
+  console.log('SMART_STANDBY_BROWSER_OK: direction first, collision rejected, service mapping preserved, no config writes');
+  await evaluate("location.hash='/tunnels';true");
+  await until("location.hash==='#/tunnels' && document.querySelector('[data-act=add]')");
   await evaluate("document.querySelector('[data-act=add]').click();true");
   await until("document.querySelector('.mimic-engine-choice button')");
   await until("!document.querySelector('.mimic-engine-choice').closest('.dlg').classList.contains('priming')");

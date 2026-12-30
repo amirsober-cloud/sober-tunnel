@@ -1,7 +1,7 @@
 name: Validate v2 integration
 on:
   push:
-    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3]
+    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/smart-fallback-wizard-v1.0.4]
   workflow_dispatch:
     inputs:
       branding_soak:
@@ -128,6 +128,8 @@ jobs:
         run: |
           go test -race -v -count=5 -timeout 3m ./engines/soberlinkpack/internal/webui -run 'TestCold(Probe|DNS)|TestAProbeIsWaitedForOnce'
           go test -race -v -count=5 -timeout 3m ./engines/camouflage/internal/ingress -run 'TestProbeEndpoint|TestSessionReadiness'
+      - name: Verify Smart Fallback preview boundaries
+        run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/manage -run '^TestSmartStandby'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel

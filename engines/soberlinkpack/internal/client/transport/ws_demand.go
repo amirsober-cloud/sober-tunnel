@@ -20,13 +20,23 @@ const (
 // reserve must be nonblocking; launch owns the release after returning true.
 func serveWSDemand(ctx context.Context, requests <-chan time.Time,
 	reserve func() (func(), bool), launch func(func()) bool) {
+	serveWSDemandObserved(ctx, requests, reserve, launch, nil)
+}
+
+// Optional local diagnostic observer; the queue and expiry semantics are unchanged.
+func serveWSDemandObserved(ctx context.Context, requests <-chan time.Time,
+	reserve func() (func(), bool), launch func(func()) bool,
+	observe func(string, time.Duration, int)) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case deadline, ok := <-requests:
 			if !ok { return }
+			attempts := 0
+			event := "expired"
 			for ctx.Err() == nil && time.Now().Before(deadline) {
+				attempts++
 				release, ok := reserve()
 				if ok {
 					if ctx.Err() != nil || !time.Now().Before(deadline) {
@@ -35,6 +45,8 @@ func serveWSDemand(ctx context.Context, requests <-chan time.Time,
 						// The generation was sealed before registering the worker.
 						release()
 						return
+					} else {
+						event = "launched"
 					}
 					break
 				}
@@ -46,6 +58,9 @@ func serveWSDemand(ctx context.Context, requests <-chan time.Time,
 					return
 				case <-timer.C:
 				}
+			}
+			if observe != nil {
+				observe(event, time.Since(deadline.Add(-wsDemandAge)), attempts)
 			}
 		}
 	}

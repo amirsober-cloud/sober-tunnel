@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,24 +34,34 @@ func TestQUICClientDemandMatched(t *testing.T) {
 	if baseline == "" || candidate == "" || baseline == candidate { t.Fatal("two distinct binaries required") }
 	proto := "tcp"
 	if transport == "quic" { proto = "udp" }
-	run := func(t *testing.T, target, label, protocol, port string, tlsTarget string, probe func(string)) {
+	run := func(t *testing.T, target, label, protocol, port string, tlsTarget string, probe func(string), snapshot func(string)) {
+		report := func(phase string) {
+			if snapshot != nil { snapshot(phase) }
+		}
 		// If setup partly fails, still clean only this isolated namespace.
 		t.Cleanup(func(){ _ = exec.Command("bash", os.Getenv("SOBER_MATCHED_NETEM_SCRIPT"), "stop").Run() })
 		matchedPortCommand(t, "start", protocol, port, strconv.Itoa(loss))
 		workers := []int{32,64,128}
 		mixed := strings.HasPrefix(label,"mixed-")
 		if mixed && !final { workers = []int{32,64} }
-		for _, n := range workers { standbyLoad(t, target, label, n) }
+		for _, n := range workers {
+			standbyLoad(t, target, label, n)
+			report(fmt.Sprintf("burst%d", n))
+		}
 		if loss == 3 && (!mixed || final) {
 			dial := func()(net.Conn,error){ return net.DialTimeout("tcp",target,8*time.Second) }
 			if transport == "quic" && tlsTarget != "" {
-				for _,workers:=range []int{16,32} {standbySustainedWithDial(t,label,workers,dial,nil)}
+				for _,workers:=range []int{16,32} {
+					standbySustainedWithDial(t,label,workers,dial,nil)
+					report(fmt.Sprintf("sustained%d", workers))
+				}
 			}
 			standbySustainedWithDial(t,label,64,dial,func(){
 				if tlsTarget!="" { probe(label+"-during-load") }
 			})
+			report("sustained64")
 		}
-		if tlsTarget != "" { probe(label) }
+		if tlsTarget != "" { probe(label); report("tls") }
 		stats := matchedPortCommand(t, "stats")
 		m := regexp.MustCompile(`dropped ([0-9]+)`).FindStringSubmatch(stats)
 		p := regexp.MustCompile(`Sent [0-9]+ bytes ([0-9]+) pkt`).FindStringSubmatch(stats)
@@ -63,7 +74,7 @@ func TestQUICClientDemandMatched(t *testing.T) {
 		backend := startTestEcho(t, false)
 		_, port, err := net.SplitHostPort(backend)
 		if err != nil { t.Fatal(err) }
-		run(t, backend, fmt.Sprintf("direct-tcp-loss%d", loss), "tcp", port, "", nil)
+		run(t, backend, fmt.Sprintf("direct-tcp-loss%d", loss), "tcp", port, "", nil, nil)
 	})
 	// A raw QUIC control separates shared connection congestion from the
 	// tunnel's stream scheduling. No transport parameters are weakened.
@@ -148,7 +159,32 @@ func TestQUICClientDemandMatched(t *testing.T) {
 			label:=fmt.Sprintf("%s-%s-loss%d",build.label,transport,loss)
 			t.Logf("MATCHED_CASE label=%s preset=%s channel=%d pool=%d",label,preset,iran.ChannelSize,iran.ConnectionPool)
 			tlsTarget := fmt.Sprintf("127.0.0.1:%d",tlsEntry)
-			run(t,target,label,proto,strconv.Itoa(port),tlsTarget,func(probeLabel string){matchedTLSBurst(t,tlsTarget,probeLabel,tlsConfig)})
+			offsets := map[string]int{}
+			snapshot := func(phase string) {
+				for _, path := range []string{sl,cl} {
+					data, err := os.ReadFile(path)
+					if err != nil { t.Errorf("diagnostic read: %v",err); continue }
+					// Only consume complete lines. A log write may still be in progress.
+					end := strings.LastIndexByte(string(data),'\n')+1
+					if end < offsets[path] { t.Errorf("diagnostic log truncated"); continue }
+					chunk := string(data[offsets[path]:end])
+					offsets[path] = end
+					reportQUICPairDiagnostic(t, label, phase, filepath.Base(path), chunk)
+				}
+			}
+			snapshot("warmup")
+			run(t,target,label,proto,strconv.Itoa(port),tlsTarget,func(probeLabel string){matchedTLSBurst(t,tlsTarget,probeLabel,tlsConfig)},snapshot)
+			// A diagnostic build without instrumentation is not meaningful.
+			for _, side := range []struct{path, binary, marker string}{
+				{sl,build.server,"QUIC_PAIR_DIAG"},
+				{cl,build.client,"QUIC_STREAM_DIAG"},
+			} {
+				if side.binary != candidate { continue }
+				log,err := os.ReadFile(side.path)
+				if err!=nil || !strings.Contains(string(log),side.marker+" event=") {
+					t.Errorf("missing candidate diagnostics: %s",filepath.Base(side.path))
+				}
+			}
 			// No negotiation or new signal is introduced: both peers must use the legacy protocol.
 			data, err := os.ReadFile(sl)
 			if err != nil { t.Fatal(err) }
@@ -156,5 +192,50 @@ func TestQUICClientDemandMatched(t *testing.T) {
 				t.Fatal("unexpected peer extension in client-only experiment")
 			}
 		})
+	}
+}
+
+ 
+// Aggregate every event locally before printing counts and percentiles. Logs
+// contain durations and queue counts only, never credentials or destinations.
+func reportQUICPairDiagnostic(t *testing.T, label, phase, side, data string) {
+	t.Helper()
+	type group struct { count, empty, retried int; values map[string][]int }
+	groups := map[string]*group{}
+	for _, line := range strings.Split(data,"\n") {
+		pos := strings.Index(line,"QUIC_PAIR_DIAG event=")
+		if pos<0 { pos=strings.Index(line,"QUIC_DEMAND_DIAG event=") }
+		if pos<0 { pos=strings.Index(line,"QUIC_STREAM_DIAG event=") }
+		if pos<0 { pos=strings.Index(line,"QUIC_ARRIVAL_DIAG event=") }
+		if pos<0 { continue }
+		fields := strings.Fields(line[pos:])
+		if len(fields)<2 { continue }
+		key := fields[0]+" "+fields[1]
+		g := groups[key]
+		if g==nil { g=&group{values:map[string][]int{}}; groups[key]=g }
+		g.count++
+		for _,field := range fields[2:] {
+			k,v,ok:=strings.Cut(field,"=")
+			if !ok { continue }
+			n,err:=strconv.Atoi(v)
+			if err!=nil { continue }
+			if k=="ready" && n==0 {g.empty++}
+			if k=="attempts" && n>1 {g.retried++}
+			if strings.HasSuffix(k,"_ms") {g.values[k]=append(g.values[k],n)}
+		}
+	}
+	keys:=make([]string,0,len(groups))
+	for k:=range groups {keys=append(keys,k)}
+	sort.Strings(keys)
+	for _,k:=range keys {
+		g:=groups[k]
+		durations:=[]string{}
+		for _,name:=range []string{"queue_ms","wait_ms","announce_ms","total_ms","age_ms"} {
+			ns:=g.values[name]
+			if len(ns)==0 {continue}
+			sort.Ints(ns)
+			durations=append(durations,fmt.Sprintf("%s_p50=%d %s_p95=%d %s_max=%d",name,ns[(len(ns)-1)/2],name,ns[(len(ns)*95+99)/100-1],name,ns[len(ns)-1]))
+		}
+		t.Logf("QUIC_DIAG_SUMMARY label=%s phase=%s side=%s %s count=%d empty_ready=%d retried=%d %s",label,phase,side,k,g.count,g.empty,g.retried,strings.Join(durations," "))
 	}
 }

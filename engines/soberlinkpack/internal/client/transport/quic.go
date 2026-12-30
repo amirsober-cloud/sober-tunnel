@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,9 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/sirupsen/logrus"
 )
+
+// Enabled only by the isolated diagnostic workflow on this branch.
+var quicPairDiag = os.Getenv("SOBER_QUIC_PAIR_DIAG") == "isolated"
 
 // QuicTransport is the client side of the QUIC transport. It dials one QUIC
 // connection out to the server and carries everything over its streams: a
@@ -288,18 +292,26 @@ func (c *QuicTransport) control() controlLoop {
 	requests := make(chan time.Time, wsDemandMax)
 	ctx := c.state.Ctx()
 	c.state.Go(func() {
-		serveWSDemand(ctx, requests,
+		var observe func(string, time.Duration, int)
+		if quicPairDiag {
+			observe = func(event string, age time.Duration, attempts int) {
+				c.logger.Debugf("QUIC_DEMAND_DIAG event=%s age_ms=%d attempts=%d", event, age.Milliseconds(), attempts)
+			}
+		}
+		serveWSDemandObserved(ctx, requests,
 			func() (func(), bool) { return c.beginPoolDial(c.config.ConnPoolSize * poolGrowthLimit) },
-			func(ready func()) bool { return c.state.TryGo(func() { c.tunnelDialReserved(ready) }) })
+			func(ready func()) bool { return c.state.TryGo(func() { c.tunnelDialReserved(ready) }) }, observe)
 	})
 	loop.asked = func() {
 		if !c.acceptServerDemand() {
+			if quicPairDiag { c.logger.Debug("QUIC_DEMAND_DIAG event=suppressed") }
 			return
 		}
 		select {
 		case requests <- time.Now().Add(wsDemandAge):
 		default:
 			c.logger.Debug("QUIC demand queue full; dropping excess request")
+			if quicPairDiag { c.logger.Debug("QUIC_DEMAND_DIAG event=queue_full") }
 		}
 	}
 	return loop
@@ -323,7 +335,13 @@ func (c *QuicTransport) tunnelDialReserved(ready func()) {
 		return
 	}
 
+	openStarted := time.Now()
 	stream, err := openQUICStream(c.state.Ctx(), c.config.DialTimeOut, qc.OpenStreamSync)
+	if quicPairDiag {
+		event := "opened"
+		if err != nil { event = "open_failed" }
+		c.logger.Debugf("QUIC_STREAM_DIAG event=%s wait_ms=%d", event, time.Since(openStarted).Milliseconds())
+	}
 	if err != nil {
 		c.logger.Errorf("failed to open tunnel stream: %v", err)
 		return
@@ -340,12 +358,19 @@ func (c *QuicTransport) tunnelDialReserved(ready func()) {
 		data.Close()
 		return
 	}
+	announceStarted := time.Now()
 	if err := utils.SendBinaryTransportStringWithin(data, proof, utils.SG_TCP, 10*time.Second); err != nil {
+		if quicPairDiag {
+			c.logger.Debugf("QUIC_STREAM_DIAG event=announce_failed wait_ms=%d", time.Since(announceStarted).Milliseconds())
+		}
 		c.logger.Errorf("failed to announce tunnel stream: %v", err)
 		data.Close()
 		return
 	}
 
+	if quicPairDiag {
+		c.logger.Debugf("QUIC_STREAM_DIAG event=announced wait_ms=%d", time.Since(announceStarted).Milliseconds())
+	}
 	atomic.AddInt32(&c.poolConnections, 1)
 	ready()
 

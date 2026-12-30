@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,6 +18,9 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/sirupsen/logrus"
 )
+
+// Diagnostic-only branch: enabled solely in the disposable loopback test.
+var quicPairDiag = os.Getenv("SOBER_QUIC_PAIR_DIAG") == "isolated"
 
 // quicGen is the state of a single run of the transport: the context that ends
 // when the run does, and the channels its goroutines pass work over. Restart
@@ -482,7 +486,13 @@ func (s *QuicTransport) acceptStream(g *quicGen, conn *quic.Conn, stream *quic.S
 		}
 		select {
 		case g.tunnelChannel <- wrapped:
+			if quicPairDiag {
+				s.logger.Debugf("QUIC_ARRIVAL_DIAG event=stream_ready ready=%d", len(g.tunnelChannel))
+			}
 		default:
+			if quicPairDiag {
+				s.logger.Debugf("QUIC_ARRIVAL_DIAG event=stream_queue_full ready=%d", len(g.tunnelChannel))
+			}
 			s.logger.Warnf("tunnel channel is full, discarding data stream from %s", conn.RemoteAddr())
 			wrapped.Close()
 		}
@@ -517,7 +527,12 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 			return
 
 		case localConn := <-g.localChannel:
+			queueMS := nowMillis() - localConn.timeCreated
+			readyAtDequeue := len(g.tunnelChannel)
 			if expired(localConn) {
+				if quicPairDiag {
+					s.logger.Debugf("QUIC_PAIR_DIAG event=queue_expired queue_ms=%d ready=%d", queueMS, readyAtDequeue)
+				}
 				drop(localConn, s.limits, s.logger)
 				continue
 			}
@@ -532,10 +547,20 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 			}
 			askStream()
 
+			pairStarted := time.Now()
+			var announceMS, streamWaitMS int64
+			var announceAttempts int
+			paired := false
 			pairing[net.Conn]{
 				ctx: g.ctx, local: localConn, tunnel: g.tunnelChannel,
 				limits: s.limits, log: s.logger, request: askStream,
 				announce: func(st net.Conn, addr string) error {
+					start := time.Now()
+					if announceAttempts == 0 {
+						streamWaitMS = start.Sub(pairStarted).Milliseconds()
+					}
+					announceAttempts++
+					defer func() { announceMS += time.Since(start).Milliseconds() }()
 					if err := st.SetWriteDeadline(time.Now().Add(pairingWait(localConn.timeCreated))); err != nil {
 						return err
 					}
@@ -544,6 +569,7 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 				},
 				discard: func(st net.Conn) { st.Close() },
 				relay: func(st net.Conn, local LocalTCPConn) {
+					paired = true
 					go func() {
 						// Free the connection slot once the transfer ends, or
 						// the limit would fill up permanently.
@@ -555,6 +581,21 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 					}()
 				},
 			}.run()
+			if quicPairDiag {
+				event := "paired"
+				if !paired {
+					switch {
+					case g.ctx.Err() != nil:
+						event = "cancelled"
+					case announceAttempts == 0:
+						event = "stream_timeout"
+						streamWaitMS = time.Since(pairStarted).Milliseconds()
+					default:
+						event = "unpaired_after_announce"
+					}
+				}
+				s.logger.Debugf("QUIC_PAIR_DIAG event=%s queue_ms=%d ready=%d wait_ms=%d announce_ms=%d attempts=%d total_ms=%d", event, queueMS, readyAtDequeue, streamWaitMS, announceMS, announceAttempts, nowMillis()-localConn.timeCreated)
+			}
 		}
 	}
 }

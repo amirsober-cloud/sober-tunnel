@@ -162,14 +162,84 @@ func TestQUICClientDemandMatched(t *testing.T) {
 			data, err := os.ReadFile(sl)
 			if err != nil { t.Fatal(err) }
 			workers := min(runtime.NumCPU(),4)
-			if build.server == candidate { workers = min(workers*2,8) }
 			if !strings.Contains(string(data), fmt.Sprintf("starting %d pairing workers",workers)) {
-				t.Errorf("missing intended server pairing workers: want %d",workers)
+				t.Errorf("missing ordinary server pairing workers: want %d",workers)
 			}
-			t.Logf("MATCHED_PAIR_WORKERS label=%s count=%d pool=%d", label, workers,peer.ConnectionPool)
+			wantExtra := build.server == candidate && build.client == candidate && peer.ConnectionPool >= 4
+			enabled := strings.Contains(string(data), "QUIC pairing overlap enabled:")
+			if enabled != wantExtra {
+				t.Errorf("QUIC overlap enabled=%t want=%t",enabled,wantExtra)
+			}
+			if enabled {
+				if !strings.Contains(string(data),fmt.Sprintf("additional_workers=%d",workers)) { t.Error("incorrect extra worker count") }
+				workers *= 2
+			}
+			t.Logf("MATCHED_PAIR_WORKERS label=%s count=%d pool=%d overlap=%t", label, workers,peer.ConnectionPool,enabled)
 			if strings.Contains(string(data), "QUIC authenticated server streams enabled") {
 				t.Fatal("unexpected peer extension in client-only experiment")
 			}
 		})
 	}
+	// A capable client may be replaced by an old client while the server's
+	// forwarded port remains bound. Check the extra workers stop first.
+	if loss==0 && preset==PresetBalance && pool==0 {
+		t.Run("seat-replacement",func(t *testing.T){checkQUICOverlapReplacement(t,baseline,candidate)})
+	}
+}
+
+func checkQUICOverlapReplacement(t *testing.T, baseline,candidate string) {
+	t.Helper()
+	dir:=t.TempDir()
+	port,entry:=freeTestPort(t),freeTestPort(t)
+	for entry==port {entry=freeTestPort(t)}
+	backend:=startTestEcho(t,false)
+	cert,key:=testCertPair(t)
+	iran:=TunnelSpec{Role:"server",Transport:"quic",Name:"overlap-reseat-server",
+		BindAddr:fmt.Sprintf("127.0.0.1:%d",port),Token:randomToken(64),
+		Ports:[]string{fmt.Sprintf("%d=%s",entry,backend)},TLSCert:cert,TLSKey:key}
+	ApplyPreset(&iran,PresetBalance)
+	iran.SkipOptz=true
+	iran.LogLevel="debug"
+	link,err:=DecodeShareLink(pendingReverseLink(iran,"127.0.0.1",linkExtras{}))
+	if err!=nil {t.Fatal(err)}
+	peer,err:=kharejFromLink(link,LinkApplyOptions{Name:"overlap-reseat-client"})
+	if err!=nil {t.Fatal(err)}
+	peer.SkipOptz=true
+	peer.LogLevel="debug"
+	if peer.ConnectionPool<4 {t.Fatal("capable test needs sufficient pool")}
+	sf,cf:=filepath.Join(dir,"server.toml"),filepath.Join(dir,"client.toml")
+	writeTestFile(t,sf,iran.Render())
+	writeTestFile(t,cf,peer.Render())
+	sl:=filepath.Join(dir,"server.log")
+	startTestEngine(t,candidate,sf,sl)
+	time.Sleep(500*time.Millisecond)
+	readLog:=func()string{ b,_:=os.ReadFile(sl);return string(b) }
+	waitCount:=func(t *testing.T,marker string,want int) {
+		t.Helper()
+		until:=time.Now().Add(10*time.Second)
+		for time.Now().Before(until) {
+			n:=strings.Count(readLog(),marker)
+			if n==want{return}
+			if n>want{t.Fatalf("marker %s count=%d want=%d",marker,n,want)}
+			time.Sleep(25*time.Millisecond)
+		}
+		t.Fatalf("marker %s count=%d want=%d",marker,strings.Count(readLog(),marker),want)
+	}
+	target:=fmt.Sprintf("127.0.0.1:%d",entry)
+	for i,bin:=range []string{candidate,baseline,candidate} {
+		ok:=t.Run(fmt.Sprintf("peer%d",i),func(t *testing.T){
+			startTestEngine(t,bin,cf,filepath.Join(dir,fmt.Sprintf("client%d.log",i)))
+			if err:=awaitTestEcho(target,false,25*time.Second);err!=nil {t.Fatal(err)}
+			// More than the warm-up echo, without rebinding the server port.
+			for n:=0;n<8;n++ {if err:=awaitTestEcho(target,false,4*time.Second);err!=nil {t.Fatal(err)}}
+			if i==1 {
+				waitCount(t,"QUIC pairing overlap stopped",1)
+				waitCount(t,"QUIC pairing overlap enabled:",1)
+			} else {
+				waitCount(t,"QUIC pairing overlap enabled:",1+i/2)
+			}
+		})
+		if !ok {return}
+	}
+	t.Log("MATCHED_QUIC_OVERLAP_RESEAT capable-old-capable echo=pass")
 }

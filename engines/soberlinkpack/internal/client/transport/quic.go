@@ -251,14 +251,28 @@ func (c *QuicTransport) channelDialer() {
 			// racing it would drop — whether or not a restart follows.
 			loop := c.control()
 			c.state.Go(func() {
+				defer conn.CloseWithError(0, "generation ended")
+				// The TLS-bound server proof has already been checked. The
+				// legacy server ignores an unknown authenticated client signal.
+				// Small pools do not opt in to a second lane of requests.
+				if quicOverlapEligible(c.config.ConnPoolSize) {
+					if err := loop.link.Send(utils.SG_QUICPairOverlap); err != nil {
+						go loop.restart()
+						return
+					}
+				}
 				loop.run()
-				_ = conn.CloseWithError(0, "generation ended")
 			})
 
 			return
 		}
 	}
 }
+
+// Only the tested Balance-or-larger pools offer the bounded extra lane.
+// In particular, a one-stream configured pool (four reservations) stays
+// on the original scheduler, even when both binaries are new.
+func quicOverlapEligible(pool int) bool { return pool >= 4 }
 
 // poolMaintainer keeps the pool the right size. The policy is poolSizer's,
 // shared with every other client transport — see poolmaintain.go.

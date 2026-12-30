@@ -193,12 +193,9 @@ func quicPairingWorkers(ordinary int) int {
 // serveGeneration starts what a generation keeps for as long as it lives — the
 // forwarded ports and the pairing workers — whichever client is seated. See
 // clientSeat.
-func (l *lifecycle) serveGeneration(forwarder portForwarder, pair func(), workers ...int) {
+func (l *lifecycle) serveGeneration(forwarder portForwarder, pair func()) {
 	go forwarder.run()
 	n := pairingWorkers()
-	if len(workers) == 1 {
-		n = min(max(workers[0], 1), 8)
-	}
 	l.logger.Infof("starting %d pairing workers", n)
 	for i := 0; i < n; i++ {
 		go pair()

@@ -37,6 +37,9 @@ type quicGen struct {
 	// on. It carries all of that client's streams, so a data stream from any
 	// other connection belongs to a client that is not seated.
 	client atomic.Pointer[quic.Conn]
+	// Guarded by the seat lock. Vacating waits for extra workers to stop
+	// before a replacement can publish its own stream pool.
+	overlapDone <-chan struct{}
 }
 
 // quicClaim is a control stream that has proved the token, with the
@@ -44,6 +47,7 @@ type quicGen struct {
 type quicClaim struct {
 	ctrl net.Conn
 	conn *quic.Conn
+	bound bool
 }
 
 // QuicTransport is the server side of the QUIC transport. One QUIC connection
@@ -158,11 +162,9 @@ func (s *QuicTransport) start(g *quicGen) {
 	case first = <-handshake:
 	}
 	s.seatClient(g, first)
-	// Pairing spends most of its time waiting on the already-authenticated
-	// QUIC stream. Overlap a bounded number of those waits; the forwarder
-	// limiter, queue, three-second absolute deadline and client stream cap
-	// are unchanged.
-	s.serveGeneration(s.forwarder(g), func() { s.handleLoop(g) }, quicPairingWorkers(pairingWorkers()))
+	// The ordinary lane always serves the generation. The second lane is
+	// added only within an explicitly opted-in, bound client's seat.
+	s.serveGeneration(s.forwarder(g), func() { s.handleLoop(g) })
 }
 
 // seatClient makes claim this generation's client, in place of whoever was.
@@ -181,6 +183,27 @@ func (s *QuicTransport) seatClient(g *quicGen, claim quicClaim) {
 			loop := s.control(g, ctx, lost)
 			// Bind to this claim even if its goroutine starts after replacement.
 			loop.link = controlwire.Net(claim.ctrl)
+			extra := quicPairingWorkers(pairingWorkers()) - pairingWorkers()
+			requests := make(chan struct{}, extra)
+			loop.extraRequests = requests
+			enabled := false
+			loop.extension = func(signal byte) bool {
+				if signal != utils.SG_QUICPairOverlap || !claim.bound {
+					return false
+				}
+				// The capability belongs only to this authenticated control
+				// claim. Repeated signals cannot spawn additional workers.
+				if !enabled {
+					enabled = g.seat.admit(g.ctx, func(seatCtx context.Context) bool {
+						if seatCtx != ctx || ctx.Err() != nil || g.client.Load() != claim.conn {
+							return false
+						}
+						g.overlapDone = s.startQUICOverlap(g, ctx, requests, extra)
+						return true
+					})
+				}
+				return true
+			}
 			loop.run()
 		})
 }
@@ -190,6 +213,14 @@ func (s *QuicTransport) seatClient(g *quicGen, claim quicClaim) {
 // streams it opened that wait in the pool are dropped. The listener and the
 // forwarded ports stay up for the next client.
 func (s *QuicTransport) vacate(g *quicGen) {
+	// clientSeat cancels the seat before calling vacate under its lock.
+	// Pairing has a bounded deadline and cancellation closes in-flight
+	// announcements. Join the at-most-four seat workers before replacing
+	// the peer, so none can take a replacement peer's stream.
+	if g.overlapDone != nil {
+		<-g.overlapDone
+		g.overlapDone = nil
+	}
 	s.controlChannel.Close()
 	s.controlChannel.Clear()
 	if old := g.client.Swap(nil); old != nil {
@@ -460,12 +491,12 @@ func (s *QuicTransport) acceptStream(g *quicGen, conn *quic.Conn, stream *quic.S
 		// rebuild the whole run. See clientSeat.
 		if g.seat.serving() {
 			s.logger.Warn("a new control channel claim arrived; adopting the new client in place")
-			s.seatClient(g, quicClaim{ctrl: wrapped, conn: conn})
+			s.seatClient(g, quicClaim{ctrl: wrapped, conn: conn, bound: bound})
 			return
 		}
 
 		select {
-		case handshake <- quicClaim{ctrl: wrapped, conn: conn}:
+		case handshake <- quicClaim{ctrl: wrapped, conn: conn, bound: bound}:
 		default:
 			s.logger.Warnf("control channel handshake already in progress, discarding duplicate")
 			wrapped.Close()
@@ -478,16 +509,20 @@ func (s *QuicTransport) acceptStream(g *quicGen, conn *quic.Conn, stream *quic.S
 			wrapped.Close()
 			return
 		}
-		// Only the seated client's connection carries its data streams.
-		if c := g.client.Load(); c != nil && c != conn {
-			s.logger.Debugf("data stream from %s on a connection that is no longer the client's, discarding", conn.RemoteAddr())
-			wrapped.Close()
-			return
-		}
-		select {
-		case g.tunnelChannel <- wrapped:
-		default:
-			s.logger.Warnf("tunnel channel is full, discarding data stream from %s", conn.RemoteAddr())
+		// Validate the seated peer and publish its stream atomically with
+		// respect to vacate. A delayed old stream cannot refill the new
+		// client's pool after it was drained.
+		if !g.seat.admit(g.ctx, func(context.Context) bool {
+			if g.client.Load() != conn {
+				return false
+			}
+			select {
+			case g.tunnelChannel <- wrapped:
+				return true
+			default:
+				return false
+			}
+		}) {
 			wrapped.Close()
 		}
 
@@ -515,12 +550,51 @@ func (s *QuicTransport) control(g *quicGen, ctx context.Context, lost func()) co
 // handleLoop pairs each accepted local connection with a data stream, asking the
 // client to open one if the pool has run dry, then forwards between the two.
 func (s *QuicTransport) handleLoop(g *quicGen) {
+	s.handleQUICPairing(g, g.ctx, g.reqNewConnChan)
+}
+
+// The extra workers and their request queue belong to one seat, not the
+// generation. They leave on reseating even when the forwarded ports stay up.
+func (s *QuicTransport) startQUICOverlap(g *quicGen, ctx context.Context, requests chan<- struct{}, extra int) <-chan struct{} {
+	done := make(chan struct{})
+	s.logger.Infof("QUIC pairing overlap enabled: additional_workers=%d", extra)
+	var wg sync.WaitGroup
+	for i := 0; i < extra; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.handleQUICPairing(g, ctx, requests)
+		}()
+	}
+	go func() {
+		wg.Wait()
+		s.logger.Info("QUIC pairing overlap stopped")
+		close(done)
+	}()
+	return done
+}
+
+func (s *QuicTransport) handleQUICPairing(g *quicGen, ctx context.Context, requests chan<- struct{}) {
 	for {
+		if ctx.Err() != nil {
+			return
+		}
 		select {
-		case <-g.ctx.Done():
+		case <-ctx.Done():
 			return
 
 		case localConn := <-g.localChannel:
+			// A select may choose a ready user at the same instant a seat
+			// is cancelled. Give it back to the generation if still alive.
+			if ctx.Err() != nil {
+				if g.ctx.Err() == nil {
+					requeueLocal(g.localChannel, localConn, s.limits, s.logger)
+				} else {
+					localConn.conn.Close()
+					s.limits.release()
+				}
+				return
+			}
 			if expired(localConn) {
 				drop(localConn, s.limits, s.logger)
 				continue
@@ -530,14 +604,14 @@ func (s *QuicTransport) handleLoop(g *quicGen) {
 			// up; a warm one already waiting is taken straight off the channel.
 			askStream := func() {
 				select {
-				case g.reqNewConnChan <- struct{}{}:
+				case requests <- struct{}{}:
 				default:
 				}
 			}
 			askStream()
 
 			pairing[net.Conn]{
-				ctx: g.ctx, local: localConn, tunnel: g.tunnelChannel,
+				ctx: ctx, local: localConn, tunnel: g.tunnelChannel,
 				limits: s.limits, log: s.logger, request: askStream,
 				announce: func(st net.Conn, addr string) error {
 					if err := st.SetWriteDeadline(time.Now().Add(pairingWait(localConn.timeCreated))); err != nil {

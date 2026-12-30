@@ -47,6 +47,13 @@ const (
 	SG_ChanAuth
 )
 
+// SG_QUICPairOverlap is a one-way opt-in sent on the authenticated QUIC
+// control stream by clients with the retained-demand implementation and
+// sufficient pool capacity. No response is required. Older servers ignore
+// unknown client signals. Value 11 was used for a different unreleased
+// experimental extension; keep these namespaces disjoint.
+const SG_QUICPairOverlap byte = 12
+
 // Why a control handshake was refused. Short, because it crosses the wire on
 // every rejected attempt, and free of anything an unauthenticated peer should
 // not be told — a refusal says which side is wrong, never what the right answer

@@ -30,6 +30,10 @@ type controlLoop struct {
 	link     controlwire.Link
 	beat     time.Duration
 	requests <-chan struct{}
+	// Optional seat-local queue for authenticated QUIC overlap requests.
+	// Nil for every other transport. It is never reused across claims.
+	extraRequests <-chan struct{}
+	extension func(byte) bool
 	log      *logrus.Logger
 	// restart ends this generation and starts the next; called in its own
 	// goroutine, since it waits for this one to finish.
@@ -75,6 +79,19 @@ func (c controlLoop) run() {
 		probed = time.Now()
 	}
 
+	sendRequest := func() bool {
+		if err := c.link.Send(utils.SG_Chan); err != nil {
+			if controlwire.PeerClosed(err) {
+				c.log.Warnf("the client closed the control channel (%v); waiting for it to come back", err)
+			} else {
+				c.log.Errorf("failed to ask the client for a connection: %v", err)
+			}
+			go c.restart()
+			return false
+		}
+		return true
+	}
+
 	for {
 		select {
 		case <-c.ctx.Done():
@@ -82,15 +99,10 @@ func (c controlLoop) run() {
 			return
 
 		case <-c.requests:
-			if err := c.link.Send(utils.SG_Chan); err != nil {
-				if controlwire.PeerClosed(err) {
-					c.log.Warnf("the client closed the control channel (%v); waiting for it to come back", err)
-				} else {
-					c.log.Errorf("failed to ask the client for a connection: %v", err)
-				}
-				go c.restart()
-				return
-			}
+			if !sendRequest() { return }
+
+		case <-c.extraRequests:
+			if !sendRequest() { return }
 
 		case <-ticker.C:
 			if err := c.link.Send(utils.SG_HB); err != nil {
@@ -114,6 +126,9 @@ func (c controlLoop) run() {
 					probed = time.Time{}
 				}
 			default:
+				if c.extension != nil && c.extension(signal) {
+					continue
+				}
 				// A client newer than this server may say things this one has
 				// no word for; that is no reason to drop its tunnel.
 				c.log.Warnf("ignoring an unknown control signal %d", signal)

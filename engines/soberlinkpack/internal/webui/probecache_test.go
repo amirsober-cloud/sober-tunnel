@@ -13,6 +13,9 @@ func TestAProbeIsWaitedForOnceAndRenewedBehindThePoll(t *testing.T) {
 	var runs atomic.Int32
 	slow := func() int { runs.Add(1); time.Sleep(200 * time.Millisecond); return 42 }
 	key := "test\x00" + t.Name()
+	probeMu.Lock()
+	delete(probes, key)
+	probeMu.Unlock()
 
 	if v := cachedProbe(key, slow); v != 42 {
 		t.Fatalf("first answer %d", v)

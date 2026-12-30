@@ -51,6 +51,12 @@ func DialEndpoint(ep config.Endpoint, token string, cfg *yamux.Config) (*yamux.S
 	return dialEndpointContext(context.Background(), ep, token, cfg, nil)
 }
 func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, cfg *yamux.Config, sockets *sync.Map) (*yamux.Session, error) {
+	return dialEndpointMeasured(ctx, ep, token, cfg, sockets, nil)
+}
+
+// dialEndpointMeasured optionally returns the same authenticated mux
+// round trip that admits the pipe, rather than issuing another probe.
+func dialEndpointMeasured(ctx context.Context, ep config.Endpoint, token string, cfg *yamux.Config, sockets *sync.Map, readinessRTT *time.Duration) (*yamux.Session, error) {
 	dialer := net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
 	var conn net.Conn
 	var err error
@@ -77,8 +83,12 @@ func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, 
 		secureConn.Close()
 		return nil, err
 	}
-	if err := verifySession(session, 5*time.Second); err != nil {
+	rtt, err := verifySessionRTT(session, 5*time.Second)
+	if err != nil {
 		return nil, fmt.Errorf("%s mimic data round-trip failed: %w", ep.Mimic, err)
+	}
+	if readinessRTT != nil {
+		*readinessRTT = rtt
 	}
 	if err := ctx.Err(); err != nil {
 		session.Close()
@@ -93,22 +103,31 @@ func dialEndpointContext(ctx context.Context, ep config.Endpoint, token string, 
 // Authentication alone does not prove that the mux can exchange data. Never
 // admit a blackholed connection to the pool, where it would stall user streams.
 func verifySession(session *yamux.Session, timeout time.Duration) error {
-	done := make(chan error, 1)
+	_, err := verifySessionRTT(session, timeout)
+	return err
+}
+
+func verifySessionRTT(session *yamux.Session, timeout time.Duration) (time.Duration, error) {
+	type result struct {
+		rtt time.Duration
+		err error
+	}
+	done := make(chan result, 1)
 	go func() {
-		_, err := session.Ping()
-		done <- err
+		rtt, err := session.Ping()
+		done <- result{rtt, err}
 	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case err := <-done:
-		if err != nil {
+	case r := <-done:
+		if r.err != nil {
 			session.Close()
 		}
-		return err
+		return r.rtt, r.err
 	case <-timer.C:
 		session.Close() // also releases the pending Ping goroutine
-		return fmt.Errorf("yamux readiness timed out after %s", timeout)
+		return 0, fmt.Errorf("yamux readiness timed out after %s", timeout)
 	}
 }
 
@@ -118,12 +137,13 @@ func verifySession(session *yamux.Session, timeout time.Duration) error {
 // `probe` command uses it to report which mimics on a node are reachable and which
 // are blocked (wrong port, censored protocol, dead egress).
 func ProbeEndpoint(ep config.Endpoint, token string) (time.Duration, error) {
-	sess, err := DialEndpoint(ep, token, hubYamuxConfig())
+	var rtt time.Duration
+	sess, err := dialEndpointMeasured(context.Background(), ep, token, hubYamuxConfig(), nil, &rtt)
 	if err != nil {
 		return 0, err
 	}
 	defer sess.Close()
-	return sess.Ping() // real round-trip through the mux -> proves the pipe works
+	return rtt, nil // the readiness round trip already proved the path
 }
 
 // endpointDialer spreads new physical pipes across a node's endpoints with random

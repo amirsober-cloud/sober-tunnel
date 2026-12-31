@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	dialTimeout = 10 * time.Second
+	dialTimeout         = 10 * time.Second
+	streamHeaderTimeout = 15 * time.Second
 
 	egressIPv4 = "ipv4"
 	egressIPv6 = "ipv6"
@@ -396,6 +397,13 @@ func handleYamuxSessionScoped(session *yamux.Session, registry *resumestream.Reg
 // TCP CONNECT is piped to the internet; UDP ASSOCIATE is relayed as datagrams.
 func handleLogicalStream(stream net.Conn) { handleLogicalStreamScoped(stream, nil) }
 func handleLogicalStreamScoped(stream net.Conn, registry *resumestream.Registry) {
+	handleLogicalStreamWithHeaderTimeout(stream, registry, streamHeaderTimeout)
+}
+
+// Bound only the initial stream metadata. Normal TCP/UDP data and resumable
+// traffic must not inherit this absolute deadline; Registry.Accept has its
+// own bounded handshake and clears it before attaching the new wire.
+func handleLogicalStreamWithHeaderTimeout(stream net.Conn, registry *resumestream.Registry, headerTimeout time.Duration) {
 	handedOff := false
 	defer func() {
 		if !handedOff {
@@ -403,6 +411,9 @@ func handleLogicalStreamScoped(stream net.Conn, registry *resumestream.Registry)
 		}
 	}()
 
+	if err := stream.SetReadDeadline(time.Now().Add(headerTimeout)); err != nil {
+		return
+	}
 	streamType, err := tunproto.ReadStreamType(stream)
 	if err != nil {
 		return
@@ -421,6 +432,9 @@ func handleLogicalStreamScoped(stream net.Conn, registry *resumestream.Registry)
 	case tunproto.StreamTCP:
 		handleTCPStream(stream)
 	case tunproto.StreamUDP:
+		if err := stream.SetReadDeadline(time.Time{}); err != nil {
+			return
+		}
 		handleUDPStream(stream)
 	case tunproto.StreamSpeedtest:
 		handleSpeedtestStream(stream)
@@ -433,6 +447,10 @@ func handleLogicalStreamScoped(stream net.Conn, registry *resumestream.Registry)
 func handleTCPStream(stream net.Conn) {
 	targetAddr, err := tunproto.ReadTCPTarget(stream)
 	if err != nil {
+		return
+	}
+
+	if err := stream.SetReadDeadline(time.Time{}); err != nil {
 		return
 	}
 

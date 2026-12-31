@@ -240,7 +240,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 	server := &http.Server{
 		Addr:              addr,
 		ErrorLog:          httpErrorLog(s.logger),
-		IdleTimeout:       -1,
+		IdleTimeout:       tunnelHTTPIdleTimeout,
 		ReadHeaderTimeout: tunnelHeaderTimeout,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.logger.Tracef("received http request from %s", r.RemoteAddr)

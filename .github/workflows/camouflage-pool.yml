@@ -1,7 +1,7 @@
 name: Check Camouflage pool scheduling
 on:
   push:
-    branches: [work/cam-pool-latency, main, feature/phase3-performance, experiment/management-integration-v1.0.4]
+    branches: [work/cam-pool-latency, main, feature/phase3-performance, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4]
     paths:
       - 'engines/camouflage/**'
       - '.github/workflows/camouflage-pool.yml'

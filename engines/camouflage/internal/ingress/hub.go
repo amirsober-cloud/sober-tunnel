@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -142,19 +143,37 @@ func startLocalSocksListener(node config.ForeignNode, hubManager *pool.HubManage
 		return
 	}
 
+	defer listener.Close()
+
 	if bind != "127.0.0.1" && bind != "localhost" && bind != "::1" {
 		slog.Warn("SOCKS5 bound to a non-loopback address — ensure this network is trusted (open proxy risk)",
 			"node", node.Alias, "addr", listenAddr)
 	}
 	slog.Info("SOCKS5 ingress active", "node", node.Alias, "addr", listenAddr)
 
+	acceptSOCKSConnections(listener, func(clientConn net.Conn) {
+		go handleClientTraffic(clientConn, node.Alias, hubManager)
+	}, time.Sleep)
+}
+
+// Keep the healthy socket path free of delays. A closed listener cannot accept
+// another connection; consecutive failures (for example descriptor exhaustion)
+// must wait instead of spinning. The caller owns the listener and connections.
+func acceptSOCKSConnections(listener net.Listener, dispatch func(net.Conn), sleep func(time.Duration)) {
+	var delay time.Duration
 	for {
 		clientConn, err := listener.Accept()
 		if err != nil {
-			continue // Silently ignore transient socket accept errors
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			// Match the existing egress retry schedule.
+			delay = min(time.Second, max(5*time.Millisecond, 2*delay))
+			sleep(delay)
+			continue
 		}
-
-		go handleClientTraffic(clientConn, node.Alias, hubManager)
+		delay = 0
+		dispatch(clientConn)
 	}
 }
 

@@ -117,6 +117,19 @@ func TestWSSAdmissionDiagnostic(t *testing.T) {
 			time.Sleep(500*time.Millisecond)
 			startTestEngine(t,build.client,cf,cl)
 			t.Cleanup(func(){
+                for _, path := range []string{sl,cl} {
+                    data,readErr := os.ReadFile(path)
+                    if readErr != nil { t.Errorf("lab trace read: %v",readErr); continue }
+                    count := 0
+                    for _, line := range strings.Split(string(data),"\n"){
+                        if strings.HasPrefix(line,"LAB_WSS_") {
+                            count++
+                            t.Logf("LAB_TRACE path=%s-wss-loss%d stage=%s side=%s %s",build.label,loss,os.Getenv("SOBER_LAB_STAGE"),filepath.Base(path),line)
+                        }
+                    }
+                    if count==0 {t.Errorf("instrumented engine did not emit traces: %s",filepath.Base(path))}
+                    t.Logf("LAB_TRACE_COUNT path=%s-wss-loss%d stage=%s side=%s count=%d",build.label,loss,os.Getenv("SOBER_LAB_STAGE"),filepath.Base(path),count)
+                }
 				if t.Failed(){
     for _, path := range []string{sl,cl} {
         data,_ := os.ReadFile(path)
@@ -193,6 +206,7 @@ func admissionSustained(t *testing.T, label, mode string, workers int, outerPort
 	type result struct {
 		dial, warmup time.Duration
 		dialStarted time.Time
+		entryAddr string
 		firstTrace admissionExchangeResult
 		key [32]byte
 		first []time.Duration
@@ -243,6 +257,7 @@ func admissionSustained(t *testing.T, label, mode string, workers int, outerPort
 				conn,err=dial()
 				r.dial=time.Since(began)
 				if err!=nil { r.phase="dial";r.segment=-1;r.elapsed=r.dial;r.err=err;return false }
+				r.entryAddr = conn.LocalAddr().String()
 				return true
 			}
 			payload := func(segment int) []byte {
@@ -324,7 +339,7 @@ func admissionSustained(t *testing.T, label, mode string, workers int, outerPort
 				add("backend-first-write-to-first-reply",r.firstTrace.firstReply.Sub(b.firstWrite))
 				add("first-reply-to-full-reply",r.firstTrace.completed.Sub(r.firstTrace.firstReply))
 				add("request-start-to-first-reply",r.firstTrace.firstReply.Sub(r.firstTrace.started))
-				t.Logf("ADMISSION_FLOW path=%s workers=%d dial_to_backend_ms=%.3f send_to_backend_first_ms=%.3f backend_read_span_ms=%.3f return_first_ms=%.3f reply_span_ms=%.3f total_ms=%.3f",label,workers,
+				t.Logf("ADMISSION_FLOW path=%s workers=%d entry=%s dial_to_backend_ms=%.3f send_to_backend_first_ms=%.3f backend_read_span_ms=%.3f return_first_ms=%.3f reply_span_ms=%.3f total_ms=%.3f",label,workers,r.entryAddr,
 					float64(b.accepted.Sub(r.dialStarted))/float64(time.Millisecond),
 					float64(b.firstRead.Sub(r.firstTrace.started))/float64(time.Millisecond),
 					float64(b.lastRead.Sub(b.firstRead))/float64(time.Millisecond),

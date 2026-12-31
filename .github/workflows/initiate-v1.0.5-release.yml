@@ -1,0 +1,51 @@
+name: Initiate approved v1.0.5 release
+on:
+  push:
+    branches: [release-publish/v1.0.5]
+permissions:
+  contents: write
+  actions: write
+jobs:
+  initiate:
+    if: github.repository == 'amirsober-cloud/sober-tunnel' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SHA: b899a35b1fc6a67ce3669911121b2243dacd7c73
+      RELEASE_VERSION: v1.0.5
+      VALIDATION_RUN: "53021115495"
+    steps:
+      - name: Verify the exact approved source and four successful workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/release-validation" --jq .object.sha)" = "$RELEASE_SHA"
+          for id in 53021115495 53021115496 53021115497 53021115498; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$RELEASE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success" and .head_branch == "work/release-validation"' >/dev/null
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$RELEASE_SHA" --jq .content | base64 -d)" = "$RELEASE_VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/camouflage-release.yml" --jq .state)" = active
+          # Never replace a release, tag, or draft that already exists.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/existing-releases"
+          if grep -Fxq "$RELEASE_VERSION" "$RUNNER_TEMP/existing-releases"; then exit 1; fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_VERSION" --jq '.[].ref' > "$RUNNER_TEMP/existing-tags"
+          if grep -Fxq "refs/tags/$RELEASE_VERSION" "$RUNNER_TEMP/existing-tags"; then exit 1; fi
+      - name: Create the annotated tag and pinned draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$RELEASE_VERSION" -f message="Release $RELEASE_VERSION" -f object="$RELEASE_SHA" -f type=commit --jq .sha)"
+          test -n "$tag_object"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_VERSION" -f sha="$tag_object" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_VERSION" --jq .object.sha)" = "$tag_object"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .object.sha)" = "$RELEASE_SHA"
+          gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --verify-tag --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.5 fixes incomplete Camouflage stream setup and listener error lifecycle, adds an on-demand read-only Fail2Ban report with masked IPs and optional disabled-by-default Telegram count alerts, and removes donation wallet addresses from Support. Established traffic deadlines, encryption, authentication, TLS, WSS transport source and existing configuration defaults are unchanged. QUIC, Smart Fallback activation, Direct Spoof, WSS idle-timeout and optional confirmed SOCKS experiments are excluded. Matched isolated load and mixed-version validation use the exact v1.0.4 baseline. Back up files and first update one pair before wider rollout; daemon restarts may interrupt sessions. Lab results do not guarantee Internet performance."
+          gh release view "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish | jq -e --arg sha "$RELEASE_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+      - name: Start the existing signed release pipeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh workflow run camouflage-release.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_VERSION" -f version="$RELEASE_VERSION" -f validation_run="$VALIDATION_RUN"

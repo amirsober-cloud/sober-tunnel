@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v1.0.4"]
+    tags: ["v1.0.5"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v1.0.4
+        default: v1.0.5
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.4 reduces duplicate health-check traffic in SoberLinkPack and avoids a second redundant readiness ping in Camouflage. Identical concurrent destination probes and DNS lookups share one in-flight result; response, failure and cache handling are regression tested. The control-overhead test on v1.0.3 reduced 16 simultaneous identical control operations to one (93.75 percent fewer duplicate operations), not a 93.75 percent reduction in total data transfer. The prior v1.0.3 WSS stability fixes are retained. Transport capacity, keepalive, encryption, authentication, TLS and existing configuration defaults are unchanged. QUIC experiments, new Direct work and Smart Fallback features are not included. Validation compares both engines against exact v1.0.3 under matched isolated load, including mixed peer versions, migration and rollback. Back up files and first update one pair before wider rollout; daemon restarts may interrupt sessions. Lab results do not guarantee Internet performance."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.5 fixes incomplete Camouflage stream setup and listener error lifecycle, adds an on-demand read-only Fail2Ban report with masked IPs and optional disabled-by-default Telegram count alerts, and removes donation wallet addresses from Support. Established traffic deadlines, encryption, authentication, TLS, WSS transport source and existing configuration defaults are unchanged. QUIC, Smart Fallback activation, Direct Spoof, WSS idle-timeout and optional confirmed SOCKS experiments are excluded. Matched isolated load and mixed-version validation use the exact v1.0.4 baseline. Back up files and first update one pair before wider rollout; daemon restarts may interrupt sessions. Lab results do not guarantee Internet performance."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

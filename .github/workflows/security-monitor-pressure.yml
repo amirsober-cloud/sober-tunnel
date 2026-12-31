@@ -1,13 +1,13 @@
 name: Fail2Ban separate HTTP and traffic interpreters
 on:
   push:
-    branches: [experiment/security-monitor-diagnostic-v1.0.4, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4, experiment/validated-independent-fixes-v1.0.4]
+    branches: [experiment/security-monitor-diagnostic-v1.0.4, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4, experiment/validated-independent-fixes-v1.0.4, work/release-validation]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   pressure:
-    if: github.ref_name == 'experiment/security-monitor-diagnostic-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
+    if: github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/security-monitor-diagnostic-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

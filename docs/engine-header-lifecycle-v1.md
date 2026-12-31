@@ -45,5 +45,24 @@ The entire SoberLinkPack server transport directory is restored to the exact
 v1.0.4 source; the idle-specific test is excluded too. The earlier observation
 of idle HTTP sockets is not considered resolved by this candidate. Matched
 random and fixed-ordinal loss experiments showed inconsistent latency tails;
-validation is required against v1.0.4 before any release. No version bump or
-production activation is included.
+validation is required against v1.0.4 before any release. The v1.0.5 release
+candidate retains this exclusion; creating a validation branch does not
+publish or activate a release.
+
+## Final diagnostic evidence (2026-12-31)
+
+The test-only workflow run 53019144840 compared independently validated fixes
+against v1.0.4, and compared the same baseline against itself. The ten paired
+trials completed all 230,400 WSS transfer segments and all 5,120 TLS checks.
+One direct TCP control timed out (115,177 of 115,200 control segments).
+The 7,680 correlated first exchanges had 224 delays over one second; 204 of
+those had positive pre-TLS kernel TCP retransmission counters. All 204 had
+TCP establishment stages of at least one second. The 3,840 clean-path first
+exchanges had no initial retransmission. All ten controlled single-packet
+SYN and SYN-ACK drop calibrations detected retransmissions. These results
+support initial network retransmission as the predominant cause of the
+observed connection-start delay, not proof that all delays or stalls are
+network-induced. They do not prove absence of all engine bugs. WSS idle
+handling remains deferred; no diagnostic instrumentation is included in
+release binaries. Final uninstrumented release-candidate validation remains
+required before publication.

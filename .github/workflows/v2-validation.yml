@@ -152,13 +152,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))) && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}
+          ref: ${{ (github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))) && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work
       - run: |
-          test "$(git rev-parse HEAD)" = "${{ (github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))) && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}"
+          test "$(git rev-parse HEAD)" = "${{ (github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))) && 'daf973ad94bc31dc56091bfdeeefa4db549f812a' || github.ref_name != 'fix/wss-only-release-candidate' && '60ead70fa6bb707314ef326c4007d46182594d1b' || '8a12088a9ccddbfb9cd586dc26d59ecc4418b885' }}"
           sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
           GOAMD64=v1 bash scripts/build.sh
       - uses: actions/upload-artifact@v4
@@ -357,7 +357,7 @@ jobs:
           '
 
   resilience:
-    if: github.event_name == 'workflow_dispatch' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
     name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20

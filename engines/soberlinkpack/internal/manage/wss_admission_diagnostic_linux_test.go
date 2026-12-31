@@ -206,7 +206,7 @@ func admissionSustained(t *testing.T, label, mode string, workers int, outerPort
 	type result struct {
 		dial, warmup time.Duration
 		dialStarted time.Time
-		entryAddr string
+		entryAddr, entryDest string
 		firstTrace admissionExchangeResult
 		key [32]byte
 		first []time.Duration
@@ -258,6 +258,7 @@ func admissionSustained(t *testing.T, label, mode string, workers int, outerPort
 				r.dial=time.Since(began)
 				if err!=nil { r.phase="dial";r.segment=-1;r.elapsed=r.dial;r.err=err;return false }
 				r.entryAddr = conn.LocalAddr().String()
+				r.entryDest = conn.RemoteAddr().String()
 				return true
 			}
 			payload := func(segment int) []byte {
@@ -339,7 +340,7 @@ func admissionSustained(t *testing.T, label, mode string, workers int, outerPort
 				add("backend-first-write-to-first-reply",r.firstTrace.firstReply.Sub(b.firstWrite))
 				add("first-reply-to-full-reply",r.firstTrace.completed.Sub(r.firstTrace.firstReply))
 				add("request-start-to-first-reply",r.firstTrace.firstReply.Sub(r.firstTrace.started))
-				t.Logf("ADMISSION_FLOW path=%s workers=%d entry=%s dial_to_backend_ms=%.3f send_to_backend_first_ms=%.3f backend_read_span_ms=%.3f return_first_ms=%.3f reply_span_ms=%.3f total_ms=%.3f",label,workers,r.entryAddr,
+				t.Logf("ADMISSION_FLOW path=%s workers=%d entry=%s entry_dest=%s dial_to_backend_ms=%.3f send_to_backend_first_ms=%.3f backend_read_span_ms=%.3f return_first_ms=%.3f reply_span_ms=%.3f total_ms=%.3f",label,workers,r.entryAddr,r.entryDest,
 					float64(b.accepted.Sub(r.dialStarted))/float64(time.Millisecond),
 					float64(b.firstRead.Sub(r.firstTrace.started))/float64(time.Millisecond),
 					float64(b.lastRead.Sub(b.firstRead))/float64(time.Millisecond),

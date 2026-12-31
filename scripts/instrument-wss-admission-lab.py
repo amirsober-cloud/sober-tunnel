@@ -92,3 +92,56 @@ patch("client/transport/ws_demand.go", [
                     fmt.Fprintf(os.Stderr,"LAB_WSS_DEMAND reserved_ns=%d wait_ns=%d\\n",time.Now().UnixNano(),time.Since(deadline.Add(-wsDemandAge)).Nanoseconds())
 '''),
 ])
+
+# Sample the kernel's own retransmission counter before any TLS payload.
+# Both ends are loopback test sockets; no packet capture or payload logging.
+patch("utils/network/ws_dialer.go", [
+    ('\t"github.com/gorilla/websocket"\n', '\t"github.com/gorilla/websocket"\n\t"golang.org/x/sys/unix"\n'),
+    ('\t\t\tlabLane = rawConn.LocalAddr().String()\n',
+     '''\t\t\tlabLane = rawConn.LocalAddr().String()
+            if labTrace {
+                info, err := LabTCPInfo(rawConn)
+                if err == nil {
+                    fmt.Fprintf(os.Stderr,"LAB_WSS_TCP_CLIENT lane=%s observed_ns=%d total_retrans=%d retransmits=%d rto_us=%d available=true\\n",labLane,time.Now().UnixNano(),info.Total_retrans,info.Retransmits,info.Rto)
+                } else {
+                    fmt.Fprintf(os.Stderr,"LAB_WSS_TCP_CLIENT lane=%s available=false\\n",labLane)
+                }
+            }
+'''),
+    ('\nvar wsWriteBuffers = &sync.Pool{}\n',
+     '''
+var wsWriteBuffers = &sync.Pool{}
+
+// LabTCPInfo is inserted only into the disposable Linux CI builds.
+func LabTCPInfo(conn *net.TCPConn) (*unix.TCPInfo,error) {
+    raw,err := conn.SyscallConn()
+    if err != nil {return nil,err}
+    var info *unix.TCPInfo
+    var getErr error
+    if err=raw.Control(func(fd uintptr){info,getErr=unix.GetsockoptTCPInfo(int(fd),unix.IPPROTO_TCP,unix.TCP_INFO)});err!=nil{return nil,err}
+    return info,getErr
+}
+'''),
+])
+
+patch("server/transport/ws.go", [
+    ('\t"context"\n', '\t"context"\n\t"crypto/tls"\n'),
+    ('\t\tReadHeaderTimeout: tunnelHeaderTimeout,\n',
+     '''\t\tReadHeaderTimeout: tunnelHeaderTimeout,
+        ConnState: func(conn net.Conn, state http.ConnState) {
+            if state != http.StateNew {return}
+            raw := conn
+            if secure,ok := conn.(*tls.Conn);ok {raw=secure.NetConn()}
+            tcp,ok := raw.(*net.TCPConn)
+            if !ok {fmt.Fprintf(os.Stderr,"LAB_WSS_TCP_SERVER lane=%s available=false\\n",conn.RemoteAddr());return}
+            info,err := network.LabTCPInfo(tcp)
+            if err == nil {
+                fmt.Fprintf(os.Stderr,"LAB_WSS_TCP_SERVER lane=%s observed_ns=%d total_retrans=%d retransmits=%d rto_us=%d available=true\\n",conn.RemoteAddr(),time.Now().UnixNano(),info.Total_retrans,info.Retransmits,info.Rto)
+            } else {
+                fmt.Fprintf(os.Stderr,"LAB_WSS_TCP_SERVER lane=%s available=false\\n",conn.RemoteAddr())
+            }
+        },
+'''),
+    ('LAB_WSS_PAIR entry=%s lane=%s created_ms=', 'LAB_WSS_PAIR entry=%s entry_dest=%s lane=%s created_ms='),
+    ('local.conn.RemoteAddr(),c.conn.RemoteAddr(),local.timeCreated', 'local.conn.RemoteAddr(),local.conn.LocalAddr(),c.conn.RemoteAddr(),local.timeCreated'),
+])

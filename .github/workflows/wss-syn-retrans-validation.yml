@@ -1,0 +1,131 @@
+name: WSS TCP initial retransmission validation (lab only)
+on:
+  push:
+    branches: [experiment/wss-syn-retrans-validation-v1.0.4]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: stable
+            ref: daf973ad94bc31dc56091bfdeeefa4db549f812a
+          - variant: independent
+            ref: c5e51d86cb95a5a2c110a7b0d1362ee2c6099eaa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Save lab instrumentation script
+        run: cp scripts/instrument-wss-admission-lab.py "$RUNNER_TEMP/instrument-wss-admission-lab.py"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - name: Build traced binary from pinned source (not for release)
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}"
+          sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
+          test "${{ runner.environment }}" = github-hosted
+          RUNNER_ENVIRONMENT=github-hosted python3 "$RUNNER_TEMP/instrument-wss-admission-lab.py"
+          test "$(git diff --name-only | wc -l)" -eq 4
+          git diff --check
+          gofmt -w engines/soberlinkpack/internal/server/transport/ws.go engines/soberlinkpack/internal/client/transport/ws.go engines/soberlinkpack/internal/client/transport/ws_demand.go engines/soberlinkpack/internal/utils/network/ws_dialer.go
+          GOAMD64=v1 bash scripts/build.sh
+          cd build
+          sha256sum sober-tunnel > sober-tunnel.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: traced-binary-${{ matrix.variant }}
+          path: |
+            build/sober-tunnel
+            build/sober-tunnel.sha256
+          if-no-files-found: error
+          retention-days: 1
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [AA, AB]
+        trial: [1, 2, 3, 4, 5]
+    name: ${{ matrix.pair }} (trial ${{ matrix.trial }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@v4
+        with:
+          name: traced-binary-stable
+          path: stable-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: traced-binary-${{ matrix.pair == 'AA' && 'stable' || 'independent' }}
+          path: build
+      - name: Verify traced builds and compile lab
+        id: prepare
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          (cd stable-build && sha256sum -c sober-tunnel.sha256)
+          (cd build && sha256sum -c sober-tunnel.sha256)
+          if test "${{ matrix.pair }}" = AA; then
+            cmp stable-build/sober-tunnel build/sober-tunnel
+          else
+            if cmp -s stable-build/sober-tunnel build/sober-tunnel; then exit 1; fi
+          fi
+          sha256sum stable-build/sober-tunnel build/sober-tunnel
+          echo "VARIANCE_PAIR pair=${{ matrix.pair }} trial=${{ matrix.trial }}"
+          sudo apt-get update && sudo apt-get install -y iproute2 iptables libpcap-dev
+          chmod +x build/sober-tunnel stable-build/sober-tunnel
+          go test -c -o "$RUNNER_TEMP/wss-variance.test" ./engines/soberlinkpack/internal/manage
+          mkdir -p "$RUNNER_TEMP/wss-evidence"
+      - name: Calibrate kernel counters using one controlled initial packet drop
+        if: steps.prepare.outcome == 'success'
+        run: |
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            SOBER_MATCHED_LOAD=isolated "$1" -test.v -test.timeout=30s -test.run "^TestWSSHandshakeCounterCalibration$"
+          ' bash "$RUNNER_TEMP/wss-variance.test"
+      - name: Measure cold admission and first exchange with clean and impaired paths
+        if: always() && steps.prepare.outcome == 'success'
+        shell: bash
+        run: |
+          set -uo pipefail
+          status=0
+          if (( ${{ matrix.trial }} % 2 == 0 )); then cases=(baseline candidate direct-tcp-control); else cases=(direct-tcp-control candidate baseline); fi
+          if (( ${{ matrix.trial }} % 2 == 0 )); then losses=(0 5); else losses=(5 0); fi
+          for loss in "${losses[@]}"; do
+          for stage in cold-64 cold-128; do
+            for label in "${cases[@]}"; do
+              sudo unshare --net -- bash -ec '
+                ip link set lo up
+                export SOBER_MATCHED_LOAD=isolated SOBER_MATCHED_NETEM_SCRIPT="$1"
+                export SOBER_MATCHED_BASELINE="$2" BACKPACK_CURRENT_BINARY="$3"
+                export SOBER_MATCHED_TRANSPORT=wss SOBER_MATCHED_LOSS="$7" SOBER_MATCHED_PRESET=balance SOBER_LAB_STAGE="$6"
+                "$4" -test.v -test.timeout=6m -test.run "^TestWSSAdmissionDiagnostic$/$5$/$6$"
+              ' bash "$PWD/scripts/quality-netem-port.sh" "$PWD/stable-build/sober-tunnel" "$PWD/build/sober-tunnel" "$RUNNER_TEMP/wss-variance.test" "$label" "$stage" "$loss" 2>&1 | tee "$RUNNER_TEMP/wss-evidence/loss$loss-$stage-$label.log" || status=1
+            done
+          done
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.prepare.outcome == 'success'
+        with:
+          name: wss-syn-validation-${{ matrix.pair }}-${{ matrix.trial }}
+          path: ${{ runner.temp }}/wss-evidence/*.log
+          if-no-files-found: error

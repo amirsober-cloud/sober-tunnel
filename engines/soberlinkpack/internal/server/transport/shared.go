@@ -48,12 +48,6 @@ const controlClaimTimeout = 15 * time.Second
 // A variable so a test can shorten it.
 var tunnelHeaderTimeout = 15 * time.Second
 
-// Ordinary HTTP keep-alive connections are not tunnel streams. Reclaim a
-// socket that has completed a request and remains idle; upgraded WebSocket
-// connections leave net/http ownership and are governed by tunnel liveness.
-// A variable so the regression test can exercise this without waiting a minute.
-var tunnelHTTPIdleTimeout = 60 * time.Second
-
 // portListen is one listener a forwarding mapping expands into: the address to
 // bind, and the port on its own, which is the target for a mapping that named
 // no destination and so forwards each port to itself.

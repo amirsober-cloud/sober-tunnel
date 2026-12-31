@@ -1,0 +1,180 @@
+name: Isolate WSS idle timeout from other changes
+on:
+  push:
+    branches: [experiment/wss-idle-isolation-v1.0.4]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: stable
+            base: daf973ad94bc31dc56091bfdeeefa4db549f812a
+            overlay: daf973ad94bc31dc56091bfdeeefa4db549f812a
+          - variant: idle-only
+            base: daf973ad94bc31dc56091bfdeeefa4db549f812a
+            overlay: 291a435e51ae896273c86a1f3206bd2877fd3523
+          - variant: combined-no-idle
+            base: 291a435e51ae896273c86a1f3206bd2877fd3523
+            overlay: daf973ad94bc31dc56091bfdeeefa4db549f812a
+          - variant: combined
+            base: 291a435e51ae896273c86a1f3206bd2877fd3523
+            overlay: 291a435e51ae896273c86a1f3206bd2877fd3523
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.base }}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.overlay }}
+          path: overlay
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: source/go.work
+          cache-dependency-path: |
+            source/go.work.sum
+            source/engines/soberlinkpack/go.sum
+            source/engines/camouflage/go.sum
+      - name: Verify pinned revisions and overlay exactly three WSS source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "${{ matrix.base }}"
+          test "$(git -C overlay rev-parse HEAD)" = "${{ matrix.overlay }}"
+          path=engines/soberlinkpack/internal/server/transport
+          for file in shared.go ws.go wsmux.go; do
+            cp "overlay/$path/$file" "source/$path/$file"
+            cmp "overlay/$path/$file" "source/$path/$file"
+          done
+          if test "${{ matrix.base }}" = "${{ matrix.overlay }}"; then
+            test -z "$(git -C source status --porcelain)"
+          else
+            actual="$(git -C source diff --name-only | sort)"
+            expected="$(printf '%s\n' "$path/shared.go" "$path/ws.go" "$path/wsmux.go" | sort)"
+            test "$actual" = "$expected"
+          fi
+          git -C source diff --check
+          git -C source diff --stat
+          echo "PINNED_VARIANT variant=${{ matrix.variant }} base=${{ matrix.base }} overlay=${{ matrix.overlay }}"
+          sha256sum source/"$path"/{shared,ws,wsmux}.go
+      - name: Build exact diagnostic variant
+        working-directory: source
+        run: |
+          sudo apt-get update && sudo apt-get install -y libpcap-dev flex bison
+          GOAMD64=v1 bash scripts/build.sh
+          cd build
+          sha256sum sober-tunnel > sober-tunnel.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.variant }}
+          path: |
+            source/build/sober-tunnel
+            source/build/sober-tunnel.sha256
+          if-no-files-found: error
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pair: idle-only
+            baseline: stable
+            candidate: idle-only
+            trial: 1
+          - pair: idle-only
+            baseline: stable
+            candidate: idle-only
+            trial: 2
+          - pair: idle-only
+            baseline: stable
+            candidate: idle-only
+            trial: 3
+          - pair: idle-in-combined
+            baseline: combined-no-idle
+            candidate: combined
+            trial: 1
+          - pair: idle-in-combined
+            baseline: combined-no-idle
+            candidate: combined
+            trial: 2
+          - pair: idle-in-combined
+            baseline: combined-no-idle
+            candidate: combined
+            trial: 3
+          - pair: other-changes
+            baseline: stable
+            candidate: combined-no-idle
+            trial: 1
+          - pair: other-changes
+            baseline: stable
+            candidate: combined-no-idle
+            trial: 2
+          - pair: other-changes
+            baseline: stable
+            candidate: combined-no-idle
+            trial: 3
+    name: ${{ matrix.pair }} (trial ${{ matrix.trial }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 291a435e51ae896273c86a1f3206bd2877fd3523
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@v4
+        with:
+          name: binary-${{ matrix.baseline }}
+          path: stable-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: binary-${{ matrix.candidate }}
+          path: build
+      - name: Verify artifacts and prepare unchanged fixture
+        id: prepare
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          test "$(git rev-parse HEAD)" = "291a435e51ae896273c86a1f3206bd2877fd3523"
+          (cd stable-build && sha256sum -c sober-tunnel.sha256)
+          (cd build && sha256sum -c sober-tunnel.sha256)
+          echo "MATCHED_VARIANTS baseline=${{ matrix.baseline }} candidate=${{ matrix.candidate }} trial=${{ matrix.trial }}"
+          sudo apt-get update && sudo apt-get install -y iproute2 libpcap-dev
+          chmod +x build/sober-tunnel stable-build/sober-tunnel
+          go test -c -o "$RUNNER_TEMP/wss-matched.test" ./engines/soberlinkpack/internal/manage
+          mkdir -p "$RUNNER_TEMP/wss-evidence"
+      - name: Compare both versions and local control in counterbalanced order
+        if: steps.prepare.outcome == 'success'
+        shell: bash
+        run: |
+          set -uo pipefail
+          status=0
+          if test "${{ matrix.trial }}" = 2; then
+            cases=(baseline candidate direct-tcp-control)
+          else
+            cases=(direct-tcp-control candidate baseline)
+          fi
+          for label in "${cases[@]}"; do
+            sudo unshare --net -- bash -ec '
+              ip link set lo up
+              export SOBER_MATCHED_LOAD=isolated SOBER_MATCHED_NETEM_SCRIPT="$1"
+              export SOBER_MATCHED_BASELINE="$2" BACKPACK_CURRENT_BINARY="$3"
+              export SOBER_MATCHED_TRANSPORT=wss SOBER_MATCHED_LOSS=5 SOBER_MATCHED_PRESET=balance
+              "$4" -test.v -test.timeout=15m -test.run "^TestWSSMatchedRelease$/$5$"
+            ' bash "$PWD/scripts/quality-netem-port.sh" "$PWD/stable-build/sober-tunnel" "$PWD/build/sober-tunnel" "$RUNNER_TEMP/wss-matched.test" "$label" 2>&1 | tee "$RUNNER_TEMP/wss-evidence/$label.log" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.prepare.outcome == 'success'
+        with:
+          name: wss-isolation-${{ matrix.pair }}-${{ matrix.trial }}
+          path: ${{ runner.temp }}/wss-evidence/*.log
+          if-no-files-found: error

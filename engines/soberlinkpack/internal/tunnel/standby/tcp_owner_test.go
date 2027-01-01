@@ -194,6 +194,7 @@ func TestTCPServiceOwnerRejectsUnqualifiedTargets(t *testing.T){
 		{"127.0.0.1:0","localhost:1234","127.0.0.1:1235"},
 		{"127.0.0.1:0","127.0.0.1:1234","127.0.0.1:1234"},
 		{"127.0.0.1:0","[::1]:1234","[0:0:0:0:0:0:0:1]:1234"},
+		{"127.0.0.1:0","127.0.0.1:1234","[::ffff:127.0.0.1]:1234"},
 	}{
 		o,err:=NewTCPServiceOwner(context.Background(),tc.bind,tc.p,tc.b,16,time.Second,func(context.Context,Route)Health{return Healthy})
 		if err==nil{o.Close(context.Background());t.Fatalf("unqualified owner: %+v",tc)}

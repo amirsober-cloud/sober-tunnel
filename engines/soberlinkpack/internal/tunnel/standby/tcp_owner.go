@@ -47,7 +47,7 @@ type ownedTCP struct {
 
 func loopbackAddr(addr string, allowZero bool) bool {
 	ap, err := netip.ParseAddrPort(addr)
-	return err == nil && ap.Addr().IsLoopback() && (allowZero || ap.Port() != 0)
+	return err == nil && ap.Addr().Zone() == "" && ap.Addr().Unmap().IsLoopback() && (allowZero || ap.Port() != 0)
 }
 
 // NewTCPServiceOwner binds exactly one socket. It starts with no admitted
@@ -62,10 +62,12 @@ func NewTCPServiceOwner(ctx context.Context, bind, primary, backup string, maxSe
 	ln,err := (&net.ListenConfig{}).Listen(ctx,"tcp",bind)
 	if err != nil { return nil,err }
 	addr := ln.Addr().String()
-	a,_ := netip.ParseAddrPort(addr)
-	p,_ := netip.ParseAddrPort(primary)
-	b,_ := netip.ParseAddrPort(backup)
-	// Compare canonical address/port, catch alternate IPv6 spelling.
+	canonical := func(text string) netip.AddrPort {
+		ap,_:=netip.ParseAddrPort(text)
+		return netip.AddrPortFrom(ap.Addr().Unmap(),ap.Port())
+	}
+	a,p,b := canonical(addr),canonical(primary),canonical(backup)
+	// Compare canonical address/port, including IPv4-mapped IPv6 aliases.
 	if a == p || a == b || p == b {
 		_ = ln.Close()
 		return nil,fmt.Errorf("standby targets must be distinct from the owner")

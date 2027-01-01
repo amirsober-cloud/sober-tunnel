@@ -89,3 +89,9 @@ The v1.0.5 trial is rebased independently from production, after branding.
 The trial must use dedicated forwarding ports. It rejects an overlapping
 existing Direct port instead of silently rewriting or restarting that tunnel.
 Do not use the trial as a failover until actual two-way health has been checked.
+
+For v1.0.6, the trial remains explicitly experimental and disabled unless
+selected; the software release does not certify real-network availability.
+The isolated authorized pair is validated in CI; verify an independent
+operator-owned pair before any operational use. Smart Fallback activation,
+SNI spoofing and new TCP profiles are not included.

@@ -307,7 +307,7 @@ jobs:
           name: raw-carrier-evidence
           path: build/*-live.log
   direct-spoof-validation:
-    if: github.ref_name == 'experiment/direct-assigned-source-v1.0.5'
+    if: github.ref_name == 'experiment/direct-assigned-source-v1.0.5' || github.ref_name == 'work/release-validation'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 18

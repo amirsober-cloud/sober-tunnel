@@ -2,13 +2,13 @@ name: Build and validate release
 
 on:
   push:
-    tags: ["v1.0.5"]
+    tags: ["v1.0.6"]
   workflow_dispatch:
     inputs:
       version:
         description: Existing draft release tag
         required: true
-        default: v1.0.5
+        default: v1.0.6
         type: string
 
       validation_run:
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == push ]]; then
-            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.5 fixes incomplete Camouflage stream setup and listener error lifecycle, adds an on-demand read-only Fail2Ban report with masked IPs and optional disabled-by-default Telegram count alerts, and removes donation wallet addresses from Support. Established traffic deadlines, encryption, authentication, TLS, WSS transport source and existing configuration defaults are unchanged. QUIC, Smart Fallback activation, Direct Spoof, WSS idle-timeout and optional confirmed SOCKS experiments are excluded. Matched isolated load and mixed-version validation use the exact v1.0.4 baseline. Back up files and first update one pair before wider rollout; daemon restarts may interrupt sessions. Lab results do not guarantee Internet performance."
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.6 updates new Setup Links to soberlinkpack:// while preserving legacy link import. It exposes an explicitly experimental, non-default Direct assigned-source raw UDP panel trial limited to a locally assigned IPv4 and authorized peer, with local prerequisite reporting and dedicated ports. Existing tunnels, transport runtime, defaults and security remain unchanged. The trial is not a verified workaround for blocked UDP, permits no third-party source spoofing, and needs separate authorized end-to-end testing before operational use. Smart Fallback activation, SNI spoofing and experimental QUIC are excluded. Test one separate pair and retain backups before any deployment."
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi

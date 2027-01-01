@@ -80,7 +80,7 @@ Tuning          : Turbo
 Config File     : /etc/backpack/server-8443.toml
 
 Setup Link (Setup Kharej → Reverse → The Same Transport → Setup Link) :
-backpack://1.H4sI…
+soberlinkpack://1.H4sI…
 ```
 
 **Create This Tunnel** → the tunnel is created and started. Copy the link, and
@@ -170,7 +170,7 @@ TCP → آی‌پی یا دامنهٔ ایران (پیش‌فرض را Enter ب�
 را `N` → پورت‌های forward (مثلاً `443` یا `443=127.0.0.1:2096`) → نام را Enter →
 توکن را Enter → سؤال UDP (برای وب `N`، برای Xray/وایرگارد `y`) → PROXY protocol
 را `N` بگذار مگر پنل تنظیمش کرده باشی → پریست **Turbo** → تنظیمات پیشرفته `N`. در
-خلاصه یک **Setup Link** (`backpack://…`) نشان داده می‌شود؛ کپی‌اش کن.
+خلاصه یک **Setup Link** (`soberlinkpack://…`) نشان داده می‌شود؛ کپی‌اش کن.
 
 بعد فایروال ایران: `ufw allow 8443/tcp` (پورت تونل) و `ufw allow 443/tcp` (هر
 پورت forward شده).

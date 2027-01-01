@@ -126,7 +126,7 @@ func encodeShareLinkV2(l ShareLink) (string, error) {
 	// a link with fewer settings: format 1 had gzip's CRC for this.
 	sum := crc32.ChecksumIEEE(b)
 	b = append(b, byte(sum>>16), byte(sum>>8), byte(sum))
-	return shareScheme + shareVersion2 + "." + base64.RawURLEncoding.EncodeToString(b), nil
+	return brandedShareScheme + shareVersion2 + "." + base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // decodeShareLinkV2 reads a format 2 payload.

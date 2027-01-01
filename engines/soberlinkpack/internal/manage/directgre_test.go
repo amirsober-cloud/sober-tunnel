@@ -387,7 +387,7 @@ func TestTheGREWizardAsksOnlyWhatGREHas(t *testing.T) {
 	out := capture(t, func() { setupGRE(sideIran) })
 	restore()
 
-	for _, want := range []string{"Not Encrypted", "backpack://", "GRE Key", "none — kernel GRE"} {
+	for _, want := range []string{"Not Encrypted", "soberlinkpack://", "GRE Key", "none — kernel GRE"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the wizard did not show %q:\n%s", want, out)
 		}
@@ -418,6 +418,9 @@ func TestAGRESetupLinkWithNoAddressSaysWhatToAdd(t *testing.T) {
 	info, err := SetupLinkFor(spec.Name, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(info.Link, brandedShareScheme) || !strings.Contains(info.Apply, info.Link) {
+		t.Error("the panel must export a branded link and matching command")
 	}
 	if !info.GRE {
 		t.Error("the link is not marked as GRE, so the screen would talk of a token")

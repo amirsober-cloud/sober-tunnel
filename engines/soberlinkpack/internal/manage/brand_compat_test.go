@@ -11,14 +11,18 @@ import (
 )
 
 func TestBrandedSetupLinksKeepLegacyPayload(t *testing.T) {
-	legacy, err := sampleLink().Encode()
+	branded, err := sampleLink().Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(legacy, shareScheme) {
-		t.Fatal("default export must remain readable by v0.5.8")
+	if !strings.HasPrefix(branded, brandedShareScheme+shareVersion2+".") {
+		t.Fatal("new setup links must use SoberLinkPack branding")
 	}
-	branded := brandedShareScheme + strings.TrimPrefix(legacy, shareScheme)
+	legacy := normalizeShareScheme(branded)
+	if !strings.HasPrefix(legacy, shareScheme+shareVersion2+".") ||
+		strings.TrimPrefix(legacy, shareScheme) != strings.TrimPrefix(branded, brandedShareScheme) {
+		t.Fatal("only the scheme may change; v0.5.8 peers need the original payload")
+	}
 	want, err := DecodeShareLink(legacy)
 	if err != nil {
 		t.Fatal(err)
@@ -34,8 +38,10 @@ func TestBrandedSetupLinksKeepLegacyPayload(t *testing.T) {
 	if got := FindSetupLink(legacy + "\n" + branded); got != legacy {
 		t.Fatal("pasted earlier legacy link was replaced")
 	}
-	if _, err := DecodeShareLink(branded[:len(branded)-5]); err == nil {
-		t.Fatal("truncated branded payload accepted")
+	for _, link := range []string{branded, legacy} {
+		if _, err := DecodeShareLink(link[:len(link)-5]); err == nil {
+			t.Fatal("truncated payload accepted")
+		}
 	}
 	test := (ConnTestLink{Host: "127.0.0.1", Coord: 40001, Tok: ctNewSecret()}).Short()
 	alias := brandedShareScheme + strings.TrimPrefix(test, shareScheme)
@@ -43,6 +49,40 @@ func TestBrandedSetupLinksKeepLegacyPayload(t *testing.T) {
 	b, newErr := parseConnTestLink(alias)
 	if err != nil || newErr != nil || !reflect.DeepEqual(a, b) || !IsConnTestLink(alias) {
 		t.Fatalf("diagnostic alias changed payload: %v / %v", err, newErr)
+	}
+	if _, err := DecodeShareLink(alias); err == nil {
+		t.Fatal("a diagnostic link must not become a setup link")
+	}
+}
+
+func TestBrandedSetupLinkPanelAndInstallCommand(t *testing.T) {
+	for _, kind := range []string{"direct", "reverse"} {
+		t.Run(kind, func(t *testing.T) {
+			transport := "wssmux"
+			if kind == "direct" {
+				transport = "pck"
+			}
+			l := ShareLink{Kind: kind, From: "iran", Name: "link-test", Tr: transport,
+				Host: "192.0.2.10", Port: "443", Tok: "test-token", Ports: "443"}
+			raw, err := l.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := DescribeSetupLink(l.Name, l.Host, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(info.Link, brandedShareScheme) || info.Link != raw ||
+				!strings.Contains(info.Apply, "'"+raw+"'") || !strings.Contains(info.Install, "'"+raw+"'") {
+				t.Fatal("panel and installation commands disagree with exported link")
+			}
+			for _, input := range []string{raw, normalizeShareScheme(raw)} {
+				decoded, err := DecodeShareLink(input)
+				if err != nil || decoded.Tok != l.Tok || decoded.Kind != l.Kind || decoded.Host != l.Host {
+					t.Fatalf("setup link changed paired settings: %v", err)
+				}
+			}
+		})
 	}
 }
 

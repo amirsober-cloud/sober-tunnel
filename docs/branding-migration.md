@@ -35,11 +35,15 @@ This avoids creating duplicate rules or jobs, losing older backups, breaking
 downgrade or splitting the two ends of a tunnel during a rolling update.
 Camouflage's historical v1 domain separators are isolated in the explicitly
 named compatibility package and covered by tests. A new
-`soberlinkpack://` input alias normalizes to the existing link format; exporters
-still use the legacy scheme so v0.5.8 peers can import new links, including
-fallback and diagnostic links. A future link/metrics/schema migration must be
-explicitly versioned and tested separately; do not globally search-and-replace
-compatibility strings.
+`soberlinkpack://` input alias has been accepted since v1.0.0. The next branding
+maintenance phase exports normal Setup Links using that prefix. The version,
+payload, CRC and all paired settings are unchanged. Existing `backpack://`
+links (format 1 and 2) keep working on current versions. If an operator must
+paste a newly generated Setup Link into v0.5.8 or older, replace only the leading
+`soberlinkpack://` with `backpack://` (subject to that reader supporting the link
+format and fields), or update the receiving server first. Do not modify the
+rest of the link. Connection Test links keep their legacy export scheme and
+remain separate from Setup Links. Never globally replace compatibility strings.
 
 ## Validation gates
 

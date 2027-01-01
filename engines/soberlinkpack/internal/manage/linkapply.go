@@ -50,7 +50,7 @@ type LinkApplied struct {
 
 // ErrLinkNeedsHost is a link that does not say where the Iran server is.
 var ErrLinkNeedsHost = errors.New("the setup link does not say where the Iran server is — " +
-	"give its address with --host (sober-tunnel link apply --host 1.2.3.4 'backpack://…')")
+	"give its address with --host (sober-tunnel link apply --host 1.2.3.4 'soberlinkpack://…')")
 
 // linkChars is what a setup link is made of after its scheme.
 var linkChars = regexp.MustCompile(`^[A-Za-z0-9_\-=.]+`)

@@ -67,7 +67,7 @@ func TestL3SummaryShowsWhatWasAsked(t *testing.T) {
 		Preset: PresetBalance,
 	}
 	link := pendingShareLink(cfg, linkExtras{})
-	if !strings.HasPrefix(link, shareScheme) {
+	if !strings.HasPrefix(link, brandedShareScheme) {
 		t.Fatalf("no setup link could be built before the tunnel exists: %q", link)
 	}
 	out := capture(t, func() { summariseL3(cfg, link) })
@@ -77,7 +77,7 @@ func TestL3SummaryShowsWhatWasAsked(t *testing.T) {
 		"203.0.113.9:9000", "3233", "GRE Key", "42", "Balance",
 		"Setup Link (sudo sober-tunnel → Setup Kharej → Direct → Setup Link):",
 		"Install sober-tunnel And Set Up This Tunnel (Kharej Without sober-tunnel, As Root):",
-		"install.sh) link apply 'backpack://", link,
+		"install.sh) link apply 'soberlinkpack://", link,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the layer-3 summary is missing %q:\n%s", want, out)

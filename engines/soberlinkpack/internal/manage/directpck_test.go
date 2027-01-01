@@ -191,7 +191,7 @@ func TestThePckWizardAsksNothingAboutATun(t *testing.T) {
 	if !strings.Contains(out, "2 sessions, fast2, 4096-packet windows") {
 		t.Errorf("the presets are not described by what they set:\n%s", out)
 	}
-	if !strings.Contains(out, "backpack://") {
+	if !strings.Contains(out, "soberlinkpack://") {
 		t.Errorf("the Iran summary has no setup link:\n%s", out)
 	}
 }
@@ -416,7 +416,7 @@ func TestAPckSetupLinkBuildsTheKharejEnd(t *testing.T) {
 	spec.PckConns, spec.PckKCPMode, spec.PckKCPBlock, spec.PckKCPMTU = 3, "fast3", "aes-128-gcm", 1300
 	spec.Preset = PresetAggressive
 	raw := pendingShareLink(spec, linkExtras{})
-	if !strings.HasPrefix(raw, shareScheme) {
+	if !strings.HasPrefix(raw, brandedShareScheme) {
 		t.Fatalf("no link: %q", raw)
 	}
 	link, err := DecodeShareLink(raw)

@@ -1,7 +1,7 @@
 name: Validate v2 integration
 on:
   push:
-    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/security-monitor-v1.0.4, experiment/security-monitor-pressure-v1.0.4, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4, experiment/validated-independent-fixes-v1.0.4]
+    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/security-monitor-v1.0.4, experiment/security-monitor-pressure-v1.0.4, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4, experiment/validated-independent-fixes-v1.0.4, fix/setup-link-branding-v1.0.5]
   workflow_dispatch:
     inputs:
       branding_soak:
@@ -357,7 +357,7 @@ jobs:
           '
 
   resilience:
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/setup-link-branding-v1.0.5' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
     name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -398,7 +398,7 @@ jobs:
   branding-migration:
     # One manual validation on a new GitHub-hosted VM only. It tests the old
     # updater against the new source layout without touching a real VPS.
-    if: github.event_name == 'workflow_dispatch' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/control-overhead-v1.0.3' || (github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))))
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/setup-link-branding-v1.0.5' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/control-overhead-v1.0.3' || (github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30

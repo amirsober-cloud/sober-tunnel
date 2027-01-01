@@ -11,7 +11,7 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/manage"
 )
 
-// A setup link pasted into the panel builds this end, as `backpack link
+// A setup link pasted into the panel builds this end, as `sober-tunnel link
 // apply` does; a link it cannot apply says why.
 func TestThePanelAppliesASetupLink(t *testing.T) {
 	prev := linkApply
@@ -26,15 +26,21 @@ func TestThePanelAppliesASetupLink(t *testing.T) {
 	}
 	s := &server{sessions: newSessionStore()}
 
-	w := httptest.NewRecorder()
-	s.handleTunnelLinkApply(w, httptest.NewRequest(http.MethodPost, "/api/tunnel/link/apply",
-		strings.NewReader(`{"link":"backpack://abc"}`)))
-	var out manage.LinkApplied
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Name != "vision-kharej" || !out.Active || got != "backpack://abc" {
-		t.Fatalf("%d %s (applied %q)", w.Code, w.Body.String(), got)
+	for _, link := range []string{"backpack://abc", "soberlinkpack://abc"} {
+		w := httptest.NewRecorder()
+		body, err := json.Marshal(map[string]string{"link": link})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.handleTunnelLinkApply(w, httptest.NewRequest(http.MethodPost, "/api/tunnel/link/apply",
+			strings.NewReader(string(body))))
+		var out manage.LinkApplied
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Name != "vision-kharej" || !out.Active || got != link {
+			t.Fatalf("%d %s (applied %q)", w.Code, w.Body.String(), got)
+		}
 	}
 
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	s.handleTunnelLinkApply(w, httptest.NewRequest(http.MethodPost, "/api/tunnel/link/apply", strings.NewReader(`{"link":"bad"}`)))
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not a setup link") {
 		t.Fatalf("a bad link: %d %s", w.Code, w.Body.String())

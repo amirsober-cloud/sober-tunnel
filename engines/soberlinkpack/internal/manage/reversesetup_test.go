@@ -265,7 +265,7 @@ func TestTheReverseLinkBuildsTheMatchingKharej(t *testing.T) {
 			}
 
 			raw := pendingReverseLink(s, "203.0.113.9", linkExtras{})
-			if !strings.HasPrefix(raw, shareScheme) {
+			if !strings.HasPrefix(raw, brandedShareScheme) {
 				t.Fatalf("no setup link before the tunnel exists: %q", raw)
 			}
 			link, err := DecodeShareLink(raw)
@@ -323,7 +323,7 @@ func TestTheReverseSummaryIsShortAndCarriesTheLink(t *testing.T) {
 		"443 → 127.0.0.1:443", "8080 → 127.0.0.1:2096", "Turbo",
 		"Setup Link (sudo sober-tunnel → Setup Kharej → Reverse → Setup Link):",
 		"Install sober-tunnel And Set Up This Tunnel (Kharej Without sober-tunnel, As Root):",
-		"install.sh) link apply 'backpack://", link,
+		"install.sh) link apply 'soberlinkpack://", link,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the reverse summary is missing %q:\n%s", want, out)

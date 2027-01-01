@@ -571,7 +571,7 @@ func runLink(args []string) Result {
 		}
 	}
 	if strings.TrimSpace(link) == "" {
-		return fail(CodeUsage, "link apply needs the setup link: sober-tunnel link apply 'backpack://…'\n")
+		return fail(CodeUsage, "link apply needs the setup link: sober-tunnel link apply 'soberlinkpack://…'\n")
 	}
 	if manage.IsConnTestLink(link) {
 		// A Connection Test link from the Iran server: nothing is installed,

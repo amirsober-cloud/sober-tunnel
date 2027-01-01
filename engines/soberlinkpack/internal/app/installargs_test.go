@@ -9,7 +9,7 @@ import (
 
 // The one-line install the Iran server prints for a kharej without sober-tunnel:
 //
-//	bash <(curl -fsSL …/install.sh) link apply 'backpack://…'
+//	bash <(curl -fsSL …/install.sh) link apply 'soberlinkpack://…'
 //
 // install.sh has to take exactly that — with or without a leading "backpack" —
 // hand it to the installed binary instead of opening the menu, and go on
@@ -39,14 +39,15 @@ func TestTheInstallerTakesASetupLinkAndNothingElse(t *testing.T) {
 		return strings.TrimSpace(string(out)), code
 	}
 
-	const link = "backpack://H4sIAAAAAAAC_abc"
-	for _, args := range [][]string{
-		{"link", "apply", link},
-		{"backpack", "link", "apply", link},
-	} {
-		out, code := run(args...)
-		if code != 0 || out != "link\napply\n"+link {
-			t.Errorf("%q: exit %d, handed on %q", args, code, out)
+	for _, link := range []string{"backpack://2.abc", "soberlinkpack://2.abc"} {
+		for _, args := range [][]string{
+			{"link", "apply", link},
+			{"backpack", "link", "apply", link},
+		} {
+			out, code := run(args...)
+			if code != 0 || out != "link\napply\n"+link {
+				t.Errorf("%q: exit %d, handed on %q", args, code, out)
+			}
 		}
 	}
 	if out, code := run(); code != 0 || out != "" {

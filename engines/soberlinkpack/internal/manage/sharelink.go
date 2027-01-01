@@ -55,8 +55,9 @@ import (
 // shareScheme and shareVersion make the string recognisable and let a later
 // format be told apart before anything is decoded.
 const (
-	// Existing exporters keep the legacy scheme during rolling upgrades.
-	// The branded alias is accepted by new readers, not emitted to old peers.
+	// Keep the legacy scheme as the parser's canonical form and for connection
+	// test links. Setup link exports use the branded scheme; both prefixes
+	// decode the same versioned payload.
 	shareScheme        = "backpack://"
 	brandedShareScheme = "soberlinkpack://"
 	shareVersion       = "1"
@@ -256,7 +257,7 @@ func DecodeShareLink(s string) (out ShareLink, err error) {
 		return out, fmt.Errorf("paste the setup link from the other server")
 	}
 	if !strings.HasPrefix(s, shareScheme) {
-		return out, fmt.Errorf("that does not look like a sober-tunnel setup link — it should begin with %s", shareScheme)
+		return out, fmt.Errorf("that does not look like a sober-tunnel setup link — it should begin with %s (legacy %s is also accepted)", brandedShareScheme, shareScheme)
 	}
 	if strings.HasPrefix(s, connTestScheme) {
 		return out, fmt.Errorf("this is a connection-test link, not a setup link — on the kharej run " +

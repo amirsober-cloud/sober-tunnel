@@ -40,7 +40,7 @@ requires every scheduled echo and the checked bulk transfer to complete;
 interruption, corruption and setup failures cannot pass as steady traffic.
 
 Managed HTTPS tunnels created on Iran also export a **Setup Link** for Kharej's
-terminal or `backpack link apply`. It carries the public endpoint, internal
+terminal or `sober-tunnel link apply`. It carries the public endpoint, internal
 reverse port, matching helper credentials, and private certificate trust when
 needed. REALITY carries only its public key; server private keys and local
 binary paths are never included. Both servers need the same updated build and
@@ -88,9 +88,9 @@ dials, the forwarded ports and where each lands on kharej, the certificate,
 tuning, config file — with two ways to build the kharej under it, and **Create
 This Tunnel**:
 
-- **Setup Link** — the `backpack://…` line, for a kharej that already runs
+- **Setup Link** — the `soberlinkpack://…` line, for a kharej that already runs
   Backpack: paste it under Setup Kharej → Setup Link (or run
-  `backpack link apply '<link>'` there).
+  `sober-tunnel link apply '<link>'` there).
 - **Install BackPack And Set Up This Tunnel** — one command, run as root on a
   kharej without Backpack: it installs Backpack, builds the tunnel from the
   link, starts it and says whether it connected. Nothing is asked.
@@ -125,7 +125,7 @@ server pastes. The Iran questions, in order:
 | **Restart This Tunnel On Both Servers Every N Hours (0 = Off)** | as for reverse above |
 
 Then one short summary — interface, where it dials, forwarded ports, tuning,
-config file — with the **Setup Link** (`backpack://…`) and the one-line
+config file — with the **Setup Link** (`soberlinkpack://…`) and the one-line
 **Install BackPack And Set Up This Tunnel** under it, as for reverse, and
 **Create This Tunnel**. The link is shown again under **Manage tunnels → the
 tunnel → Setup Link**.

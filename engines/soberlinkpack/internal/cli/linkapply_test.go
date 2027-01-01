@@ -8,7 +8,7 @@ import (
 	"github.com/amirsober-cloud/sober-tunnel/engines/soberlinkpack/internal/manage"
 )
 
-// `backpack link apply` is what the one-line install runs on a kharej, so what
+// `sober-tunnel link apply` is what the one-line install runs on a kharej, so what
 // it takes and what it says is the whole of that experience.
 func TestLinkApplyTakesTheLinkAndSaysWhetherItConnected(t *testing.T) {
 	prevApply, prevAwait, prevRoot := applyLink, awaitLink, isRoot
@@ -26,16 +26,18 @@ func TestLinkApplyTakesTheLinkAndSaysWhetherItConnected(t *testing.T) {
 	awaitLink = func(string, time.Duration) (bool, string) { return true, "" }
 
 	// A link the shell split in two, and both options.
-	r := Run([]string{"link", "apply", "--name", "k1", "--host=198.51.100.4", "backpack://abc", "def"})
-	if r.Code != CodeOK {
-		t.Fatalf("exit %d: %s", r.Code, r.Err)
-	}
-	if gotLink != "backpack://abcdef" || gotOpts.Name != "k1" || gotOpts.Host != "198.51.100.4" {
-		t.Errorf("applied %q with %+v", gotLink, gotOpts)
-	}
-	for _, want := range []string{`"client-443"`, "203.0.113.7:443", "iran.example.com:443", "every 6 hours at :17 UTC", "Connected"} {
-		if !strings.Contains(r.Out, want) {
-			t.Errorf("the report does not say %q:\n%s", want, r.Out)
+	for _, scheme := range []string{"backpack://", "soberlinkpack://"} {
+		r := Run([]string{"link", "apply", "--name", "k1", "--host=198.51.100.4", scheme+"abc", "def"})
+		if r.Code != CodeOK {
+			t.Fatalf("exit %d: %s", r.Code, r.Err)
+		}
+		if gotLink != scheme+"abcdef" || gotOpts.Name != "k1" || gotOpts.Host != "198.51.100.4" {
+			t.Errorf("applied %q with %+v", gotLink, gotOpts)
+		}
+		for _, want := range []string{`"client-443"`, "203.0.113.7:443", "iran.example.com:443", "every 6 hours at :17 UTC", "Connected"} {
+			if !strings.Contains(r.Out, want) {
+				t.Errorf("the report does not say %q:\n%s", want, r.Out)
+			}
 		}
 	}
 

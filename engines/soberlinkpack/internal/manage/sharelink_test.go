@@ -59,7 +59,7 @@ func TestShareLinkIsRecognisableAndCompact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(s, "backpack://2.") {
+	if !strings.HasPrefix(s, brandedShareScheme+shareVersion2+".") {
 		t.Errorf("the link does not announce its scheme and version: %q", s[:min(20, len(s))])
 	}
 	// A fully loaded spoof tunnel is the biggest this gets. If it grows past a
@@ -75,7 +75,7 @@ func TestShareLinkIsRecognisableAndCompact(t *testing.T) {
 // decoding into a partial tunnel.
 func TestATruncatedLinkIsRefused(t *testing.T) {
 	s, _ := sampleLink().Encode()
-	for _, cut := range []int{len(s) - 1, len(s) - 5, len(s) / 2, len("backpack://1.") + 4} {
+	for _, cut := range []int{len(s) - 1, len(s) - 5, len(s) / 2, len(brandedShareScheme+shareVersion2+".") + 4} {
 		if _, err := DecodeShareLink(s[:cut]); err == nil {
 			t.Errorf("a link cut to %d characters was accepted", cut)
 		}
@@ -378,7 +378,7 @@ func TestShareLinkRefusalsReturnNoPartialSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := strings.TrimPrefix(good, shareScheme+shareVersion2+".")
+	payload := strings.TrimPrefix(good, brandedShareScheme+shareVersion2+".")
 	b, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
 		t.Fatal(err)

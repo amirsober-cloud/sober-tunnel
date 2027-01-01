@@ -73,7 +73,7 @@ fi
 
 # One thing may follow the script: a setup link to apply once sober-tunnel is in.
 #
-#   bash <(curl -fsSL …/install.sh) link apply 'backpack://…'
+#   bash <(curl -fsSL …/install.sh) link apply 'soberlinkpack://…'
 #
 # That is the line the Iran server prints for a kharej that does not run
 # sober-tunnel yet: install, then build the tunnel the link describes, with nothing
@@ -92,7 +92,7 @@ if [[ ${#BP_ARGS[@]} -gt 0 ]]; then
   if [[ "${BP_ARGS[0]}" != "link" || "${BP_ARGS[1]:-}" != "apply" || ${#BP_ARGS[@]} -lt 3 ]]; then
     err "Unknown argument: ${BP_ARGS[0]}"
     err "This script takes no arguments, or a setup link to apply after installing:"
-    err "  bash <(curl -fsSL …/install.sh) link apply 'backpack://…'"
+    err "  bash <(curl -fsSL …/install.sh) link apply 'soberlinkpack://…'"
     exit 2
   fi
 fi

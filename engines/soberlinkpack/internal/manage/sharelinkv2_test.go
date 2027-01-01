@@ -34,7 +34,7 @@ func TestFormat2IsShortAndCarriesTheSameLink(t *testing.T) {
 		Ports: []string{"3030", "8080"}, Token: randomToken(64)}
 	ApplyPreset(&iran, PresetTurbo)
 	raw := pendingReverseLink(iran, "94.139.180.179", linkExtras{})
-	if !strings.HasPrefix(raw, "backpack://2.") || len(raw) > 140 {
+	if !strings.HasPrefix(raw, brandedShareScheme+shareVersion2+".") || len(normalizeShareScheme(raw)) > 140 {
 		t.Errorf("the link is %d characters: %s", len(raw), raw)
 	}
 	got, err := DecodeShareLink(raw)
@@ -78,22 +78,29 @@ func TestAFormat1LinkStillDecodes(t *testing.T) {
 		Tr: "wss", Port: "443", Host: "1.2.3.4", Preset: "turbo", Ports: "3030"}
 	raw, _ := json.Marshal(want)
 	v1 := shareScheme + shareVersion + "." + gzipB64(raw)
-	got, err := DecodeShareLink(v1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("format 1:\n got %+v\nwant %+v", got, want)
+	for _, link := range []string{v1, brandedShareScheme + strings.TrimPrefix(v1, shareScheme)} {
+		got, err := DecodeShareLink(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("format 1:\n got %+v\nwant %+v", got, want)
+		}
 	}
 }
 
 // A changed character is refused, not read as another link.
 func TestAFormat2LinkWithAChangedCharacterIsRefused(t *testing.T) {
 	s, _ := sampleLink().Encode()
-	body := []byte(strings.TrimPrefix(s, "backpack://2."))
-	raw, _ := base64.RawURLEncoding.DecodeString(string(body))
+	body := strings.TrimPrefix(s, brandedShareScheme+shareVersion2+".")
+	raw, err := base64.RawURLEncoding.DecodeString(body)
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("invalid fixture: %v", err)
+	}
 	raw[len(raw)/2] ^= 0x01
-	if _, err := DecodeShareLink("backpack://2." + base64.RawURLEncoding.EncodeToString(raw)); err == nil {
-		t.Error("a link with a flipped bit was accepted")
+	for _, scheme := range []string{shareScheme, brandedShareScheme} {
+		if _, err := DecodeShareLink(scheme + shareVersion2 + "." + base64.RawURLEncoding.EncodeToString(raw)); err == nil {
+			t.Error("a link with a flipped bit was accepted")
+		}
 	}
 }

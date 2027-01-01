@@ -90,7 +90,7 @@ sudo backpack
 → How Should The Tunnel Be Tuned?
 ```
 
-В сводке перед пунктом **Create This Tunnel** показана однострочная **Setup Link** (`backpack://…`). Скопируйте её.
+В сводке перед пунктом **Create This Tunnel** показана однострочная **Setup Link** (`soberlinkpack://…`). Скопируйте её.
 
 Для первого развёртывания проще всего начать с **TCP**.
 

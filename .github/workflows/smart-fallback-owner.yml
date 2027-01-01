@@ -1,0 +1,53 @@
+name: Smart Fallback owner lab
+on:
+  push:
+    branches: [experiment/smart-fallback-service-owner-v1.0.5]
+permissions:
+  contents: read
+jobs:
+  owner-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - name: Exclusive owner, uncertain cleanup and half-close
+        run: go test -race -v -count=10 -timeout 8m ./engines/soberlinkpack/internal/tunnel/standby
+  real-wss:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [balance, turbo]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+      - name: Build exact candidate and disposable lab
+        run: |
+          sudo apt-get update && sudo apt-get install -y libpcap-dev
+          GOAMD64=v1 bash scripts/build.sh
+          go test -c -o "$RUNNER_TEMP/standby-wss.test" ./engines/soberlinkpack/internal/manage
+      - name: Real isolated WSS pairs, service health and repeated peer loss
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo unshare --net -- bash -ec '
+            ip link set lo up
+            export SOBER_WSS_STANDBY_LAB=isolated
+            export BACKPACK_CURRENT_BINARY="$1" SOBER_STANDBY_PRESET="$2"
+            "$3" -test.v -test.count=2 -test.timeout=10m -test.run "^TestWSSStandbyStableServiceOwner$"
+          ' bash "$PWD/build/sober-tunnel" "${{ matrix.preset }}" "$RUNNER_TEMP/standby-wss.test" 2>&1 | tee "$RUNNER_TEMP/wss-standby.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wss-owner-${{ matrix.preset }}
+          path: ${{ runner.temp }}/wss-standby.log
+          if-no-files-found: warn

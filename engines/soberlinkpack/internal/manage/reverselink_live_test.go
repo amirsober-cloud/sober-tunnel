@@ -285,7 +285,7 @@ func startTestEcho(t *testing.T, udp bool) string {
 // the forking thread, not the process, so the goroutine that starts the engine
 // locks its thread and holds it until the engine is reaped; the thread cannot
 // exit under a live child.
-func startTestEngine(t *testing.T, bin, cfg, logPath string) {
+func startTestEngine(t *testing.T, bin, cfg, logPath string) func() {
 	t.Helper()
 	logf, err := os.Create(logPath)
 	if err != nil {
@@ -309,14 +309,19 @@ func startTestEngine(t *testing.T, bin, cfg, logPath string) {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 	}()
-	t.Cleanup(func() {
-		close(stop)
-		<-done
-		logf.Close()
-	})
+	var once sync.Once
+	stopEngine := func() {
+		once.Do(func() {
+			close(stop)
+			<-done
+			_ = logf.Close()
+		})
+	}
+	t.Cleanup(stopEngine)
 	if err := <-started; err != nil {
 		t.Fatal(err)
 	}
+	return stopEngine
 }
 
 // awaitTestEcho waits until a payload sent into the forwarded port comes back.

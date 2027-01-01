@@ -7,7 +7,6 @@ import (
  "crypto/tls"
  "crypto/x509"
  "fmt"
- "io"
  "net"
  "os"
  "path/filepath"

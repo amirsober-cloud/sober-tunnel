@@ -1,0 +1,51 @@
+name: Initiate approved v1.0.6 release
+on:
+  push:
+    branches: [release-publish/v1.0.6]
+permissions:
+  contents: write
+  actions: write
+jobs:
+  initiate:
+    if: github.repository == 'amirsober-cloud/sober-tunnel' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SHA: 1eb020b409c5cedd0eba9676db435ae6be36ba8e
+      RELEASE_VERSION: v1.0.6
+      VALIDATION_RUN: "53103117718"
+    steps:
+      - name: Verify the exact approved source and four successful workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/release-validation" --jq .object.sha)" = "$RELEASE_SHA"
+          for id in 53103117718 53103117658 53103117659 53103117680; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$RELEASE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success" and .head_branch == "work/release-validation"' >/dev/null
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$RELEASE_SHA" --jq .content | base64 -d)" = "$RELEASE_VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/camouflage-release.yml" --jq .state)" = active
+          # Never replace a release, tag, or draft that already exists.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/existing-releases"
+          if grep -Fxq "$RELEASE_VERSION" "$RUNNER_TEMP/existing-releases"; then exit 1; fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_VERSION" --jq '.[].ref' > "$RUNNER_TEMP/existing-tags"
+          if grep -Fxq "refs/tags/$RELEASE_VERSION" "$RUNNER_TEMP/existing-tags"; then exit 1; fi
+      - name: Create the annotated tag and pinned draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$RELEASE_VERSION" -f message="Release $RELEASE_VERSION" -f object="$RELEASE_SHA" -f type=commit --jq .sha)"
+          test -n "$tag_object"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_VERSION" -f sha="$tag_object" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_VERSION" --jq .object.sha)" = "$tag_object"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .object.sha)" = "$RELEASE_SHA"
+          gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --verify-tag --draft --title "$RELEASE_VERSION" --notes "Sober Tunnel v1.0.6 updates new Setup Links to soberlinkpack:// while preserving legacy link import. It exposes an explicitly experimental, non-default Direct assigned-source raw UDP panel trial limited to a locally assigned IPv4 and authorized peer, with local prerequisite reporting and dedicated ports. Existing tunnels, transport runtime, defaults and security remain unchanged. The trial is not a verified workaround for blocked UDP, permits no third-party source spoofing, and needs separate authorized end-to-end testing before operational use. Smart Fallback activation, SNI spoofing and experimental QUIC are excluded. Test one separate pair and retain backups before any deployment."
+          gh release view "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish | jq -e --arg sha "$RELEASE_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+      - name: Start the existing signed release pipeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh workflow run camouflage-release.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_VERSION" -f version="$RELEASE_VERSION" -f validation_run="$VALIDATION_RUN"

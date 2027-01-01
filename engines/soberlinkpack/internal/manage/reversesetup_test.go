@@ -67,6 +67,32 @@ func managedWizardFixture(t *testing.T) (binary, cert, key string) {
 	return
 }
 
+// Reserve all three loopback ports simultaneously. Closing each listener
+// before asking for the next port can let the kernel return the same port,
+// triggering the wizard's correct internal/public port collision guard.
+func managedWizardPorts(t *testing.T) (string, string, string) {
+	t.Helper()
+	var ports [3]string
+	for i := range ports {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		ports[i] = addrPort(ln.Addr().String())
+	}
+	return ports[0], ports[1], ports[2]
+}
+
+func TestManagedWizardPortsAreDistinct(t *testing.T) {
+	for i := 0; i < 100; i++ {
+		a, b, c := managedWizardPorts(t)
+		if !validPort(a) || !validPort(b) || !validPort(c) || a == b || a == c || b == c {
+			t.Fatalf("invalid or duplicate wizard ports: %q, %q, %q", a, b, c)
+		}
+	}
+}
+
 func TestManagedHTTPSWizardProducesValidRoleConfigurations(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("managed helpers require Linux")
@@ -77,18 +103,10 @@ func TestManagedHTTPSWizardProducesValidRoleConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := "6bf7a33e-7833-4e72-9219-506585657345"
-	port := func() string {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer ln.Close()
-		return addrPort(ln.Addr().String())
-	}
 	for _, role := range []string{"server", "client"} {
 		for _, chosen := range []string{"naive", "xhttp", "reality"} {
 			t.Run(role+"/"+chosen, func(t *testing.T) {
-				internal, outer, entry := port(), port(), port()
+				internal, outer, entry := managedWizardPorts(t)
 				s := TunnelSpec{Name: "https-menu-proof", Role: role, Transport: "tcp", Token: "shared-token", Ports: []string{"127.0.0.1:" + entry + "=127.0.0.1:8081"}}
 				ApplyPreset(&s, PresetBalance)
 				s.AcceptUDP = true

@@ -1,7 +1,7 @@
 name: Validate v2 integration
 on:
   push:
-    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/security-monitor-v1.0.4, experiment/security-monitor-pressure-v1.0.4, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4, experiment/validated-independent-fixes-v1.0.4, fix/setup-link-branding-v1.0.5]
+    branches: [work/v2-security-resume, work/release-validation, feature/engine-review-v0.5, fix/wss-only-release-candidate, experiment/control-overhead-v1.0.3, experiment/security-monitor-v1.0.4, experiment/security-monitor-pressure-v1.0.4, experiment/management-integration-v1.0.4, experiment/engine-management-integration-v1.0.4, experiment/validated-independent-fixes-v1.0.4, fix/setup-link-branding-v1.0.5, experiment/direct-assigned-source-v1.0.5]
   workflow_dispatch:
     inputs:
       branding_soak:
@@ -137,6 +137,8 @@ jobs:
         run: |
           go test -race -v -count=10 -timeout 4m ./engines/camouflage/internal/egress -run '^TestLogical(StreamIncompleteHeaderTimesOut|UDPStreamSurvivesHeaderDeadline|TCPHeaderClearsDeadlineBeforeDial)$'
           go test -race -v -count=10 -timeout 4m ./engines/camouflage/internal/ingress -run '^TestSOCKSAccept'
+      - name: Repeat assigned-source and distinct-port safety tests
+        run: go test -race -v -count=10 -timeout 4m ./engines/soberlinkpack/internal/manage ./engines/soberlinkpack/internal/webui ./engines/soberlinkpack/internal/manage/host -run '^(TestAssignedSourceTrial|TestDirectOptionsReportsLocalPrerequisitesAndAssignedSourceTrial|TestPanelDirectTrialRejectsUnconfirmedCreate|TestDirectPrerequisite|TestManagedWizardPortsAreDistinct)'
       - name: Validate all engine packages
         env:
           BACKPACK_CURRENT_BINARY: ${{ github.workspace }}/build/sober-tunnel
@@ -304,6 +306,34 @@ jobs:
         with:
           name: raw-carrier-evidence
           path: build/*-live.log
+  direct-spoof-validation:
+    if: github.ref_name == 'experiment/direct-assigned-source-v1.0.5'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: integration-binaries
+          path: build
+      - name: Prepare disposable Linux runner
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y iproute2 iptables iputils-ping netcat-openbsd bc
+          chmod +x build/sober-tunnel
+      - name: Test read-only Direct host prerequisite reporting
+        run: python3 scripts/test-check-direct-host.py
+      - name: Validate existing Direct Spoof with restart, delay and loss
+        run: bash scripts/check-direct-spoof.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-spoof-evidence
+          path: build/spoof-*-live.log
   compatibility:
     needs: build
     runs-on: ubuntu-latest
@@ -357,7 +387,7 @@ jobs:
           '
 
   resilience:
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/setup-link-branding-v1.0.5' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/setup-link-branding-v1.0.5' || github.ref_name == 'experiment/direct-assigned-source-v1.0.5' || github.ref_name == 'work/release-validation' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))
     name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -398,7 +428,7 @@ jobs:
   branding-migration:
     # One manual validation on a new GitHub-hosted VM only. It tests the old
     # updater against the new source layout without touching a real VPS.
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/setup-link-branding-v1.0.5' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/control-overhead-v1.0.3' || (github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))))
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/setup-link-branding-v1.0.5' || github.ref_name == 'experiment/direct-assigned-source-v1.0.5' || (github.ref_name == 'fix/wss-only-release-candidate' || github.ref_name == 'work/release-validation' || github.ref_name == 'experiment/control-overhead-v1.0.3' || (github.ref_name == 'experiment/security-monitor-v1.0.4' || (github.ref_name == 'experiment/management-integration-v1.0.4' || (github.ref_name == 'experiment/engine-management-integration-v1.0.4' || github.ref_name == 'experiment/validated-independent-fixes-v1.0.4'))))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30

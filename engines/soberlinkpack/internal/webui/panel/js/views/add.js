@@ -14,6 +14,7 @@ import { $$, el, esc, dialogSubtitle } from '../lib/dom.js';
 import { isUp } from '../lib/tstate.js';
 import { nativeFields, nativeRows, nativeProblem, nativePayload, readNative } from '../lib/native.js';
 import { NUMERIC } from '../lib/numeric.js';
+import { directPrerequisiteSummary } from '../lib/direct-prerequisites.js';
 import * as api from '../api.js';
 import { setupLinkHTML, bindSetupLink, applySetupLink } from '../ui/setuplink.js';
 import * as store from '../store.js';
@@ -226,8 +227,20 @@ export function addView(ctx) {
         const grid = root.querySelector('.step3direct .trgrid');
         if (!grid) return;
         let carriers = [];
-        try { directOpts = await api.directOptions(); carriers = directOpts.carriers || []; } catch (e) { return; }
-        if (!carriers.length) return;
+        try { directOpts = await api.directOptions(); carriers = directOpts.carriers || []; } catch (e) { directOpts = null; }
+        if (!root.querySelector('#direct-prerequisite-pane')) {
+          grid.closest('.grp3').insertAdjacentHTML('afterend',
+            '<div class="grp3" id="direct-prerequisite-pane"><div class="gl3">IP Spoofing prerequisites</div><div class="fnote"></div></div>');
+        }
+        root.querySelector('#direct-prerequisite-pane .fnote').textContent = directPrerequisiteSummary(directOpts?.directPrerequisites);
+        if (!root.querySelector('#direct-assigned-source')) {
+          grid.closest('.grp3').insertAdjacentHTML('afterend',
+            '<div class="grp3" id="direct-assigned-source" hidden><div class="gl3">Assigned source trial · UDP</div><div class="f3"><label>Locally assigned IPv4</label><input name="spoof.srcIPs" type="text" placeholder="Assigned IPv4 only"><div class="hint">Use only an IPv4 assigned to this server. No source pools. The other end uses its real route-selected address.</div></div><label><input name="assignedSourceTrial" type="checkbox"> I am authorized by the provider to use this source and both endpoints.</label></div>');
+        }
+        if (!carriers.length) {
+          grid.querySelector('[data-car="spoof"]')?.remove();
+          return;
+        }
         carrierList = carriers;
         grid.innerHTML = carriers.map((c, i) => {
           const needsRoot = c.needsRoot ? '<span class="root2">needs root</span>' : '';
@@ -565,8 +578,13 @@ export function addView(ctx) {
         const sp = drawer('sp');
         if (sp) {
           const wanted = direct && chosen.carrier === 'spoof';
-          sp.hidden = !wanted;
-          if (!wanted) sp.classList.remove('open');
+          // The previous unrestricted drawer remains unavailable for creation.
+          sp.hidden = true;
+          sp.classList.remove('open');
+          const trial = root.querySelector('#direct-assigned-source');
+          if (trial) trial.hidden = !wanted;
+          const stealth = root.querySelector('.step3direct [data-name="stealth"]')?.closest('.tg3');
+          if (stealth && wanted) stealth.hidden = true;
         }
 
         /* PCK's fine-tuning belongs to PCK, on the same terms as the spoof

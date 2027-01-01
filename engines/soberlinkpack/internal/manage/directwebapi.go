@@ -77,6 +77,9 @@ type NewDirectTunnel struct {
 	// keys in the config that nothing reads.
 	Spoof *SpoofTune `json:"spoof"`
 
+	// AssignedSourceTrial confirms operator authorization for the panel trial.
+	AssignedSourceTrial bool `json:"assignedSourceTrial,omitempty"`
+
 	// Stealth turns on the obfuscation group in one answer, exactly as the
 	// wizard's Stealth question does: padding, header cosmetics, and the fake
 	// TLS record header where the profile carries one. It is applied after the
@@ -264,6 +267,11 @@ func SuggestDirectDefaults(side string) map[string]any {
 // either way, and the usual cause — a port already taken — is fixed by editing
 // the tunnel, not by creating it again.
 func CreateDirectTunnel(n NewDirectTunnel) (service string, active bool, err error) {
+	return createDirectTunnel(n, true)
+}
+
+// A panel assigned-source trial must not share (rewrite/restart) a live tunnel.
+func createDirectTunnel(n NewDirectTunnel, allowPortSharing bool) (service string, active bool, err error) {
 	spec, err := n.spec()
 	if err != nil {
 		return "", false, err
@@ -279,12 +287,19 @@ func CreateDirectTunnel(n NewDirectTunnel) (service string, active bool, err err
 		// Not for PCK: its ports are dialled on its one kharej, and there is no
 		// peer address on a TUN to add a second kharej to (see eachIranL3Tunnel).
 		// A port another tunnel already holds is reported as in use, below.
-		if spec.Carrier != l3.CarrierPck {
+		if spec.Carrier != l3.CarrierPck && allowPortSharing {
 			if spec.Ports, err = shareL3PortsQuietly(spec); err != nil {
 				return "", false, err
 			}
 		}
-		if spec.Carrier == l3.CarrierPck {
+		if !allowPortSharing {
+			var existing []l3Tunnel
+			eachIranL3Tunnel(func(t l3Tunnel) { existing = append(existing, t) })
+			if err := validateTrialPortIsolation(spec, existing); err != nil {
+				return "", false, err
+			}
+		}
+		if spec.Carrier == l3.CarrierPck || !allowPortSharing {
 			if err := guardDirect(nil, spec.Ports, spec.PeerIP); err != nil {
 				return "", false, err
 			}

@@ -37,7 +37,15 @@ jobs:
           GOAMD64=v1 bash scripts/build.sh
           go test -c -o "$RUNNER_TEMP/standby-wss.test" ./engines/soberlinkpack/internal/manage
       - name: Real isolated WSS pairs, peer loss and application payload failure
+        shell: bash
         run: |
+          # A failed test must fail the job even when tee succeeds.
+          if (exit 17) | tee /dev/null; then
+            echo 'pipeline failure was masked' >&2
+            exit 1
+          else
+            test "$?" -eq 17
+          fi
           test "${{ runner.environment }}" = github-hosted
           sudo unshare --net -- bash -ec '
             ip link set lo up
@@ -45,6 +53,12 @@ jobs:
             export BACKPACK_CURRENT_BINARY="$1" SOBER_STANDBY_PRESET="$2"
             "$3" -test.v -test.count=2 -test.timeout=16m -test.run "^TestWSSStandby(StableServiceOwner|PayloadHealth)$"
           ' bash "$PWD/build/sober-tunnel" "${{ matrix.preset }}" "$RUNNER_TEMP/standby-wss.test" 2>&1 | tee "$RUNNER_TEMP/wss-standby.log"
+          # A successful process which skips either expected test is not a pass.
+          test "$(grep -c '^--- PASS: TestWSSStandbyPayloadHealth (' "$RUNNER_TEMP/wss-standby.log")" -eq 2
+          test "$(grep -c '^--- PASS: TestWSSStandbyStableServiceOwner (' "$RUNNER_TEMP/wss-standby.log")" -eq 2
+          test "$(grep -c 'STANDBY_PAYLOAD_LIFECYCLE_OK cycles=2 ' "$RUNNER_TEMP/wss-standby.log")" -eq 2
+          test "$(grep -c 'STANDBY_LIFECYCLE_OK cycles=2 ' "$RUNNER_TEMP/wss-standby.log")" -eq 2
+          test "$(grep -c 'STANDBY_PAYLOAD_STALL .*tcp_tls_ok=true payload_timeout=true' "$RUNNER_TEMP/wss-standby.log")" -eq 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
